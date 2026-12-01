@@ -53,10 +53,13 @@ type destacadoPorra struct {
 }
 
 type resumenPorra struct {
-	Jornada          *jornadaOut `json:"jornada"`
-	Bote             int64       `json:"bote"`
-	Participantes    int         `json:"participantes"`
-	MercadosAbiertos int         `json:"mercadosAbiertos"`
+	Jornada       *jornadaOut `json:"jornada"`
+	Bote          int64       `json:"bote"`
+	Participantes int         `json:"participantes"`
+	// BoteTotal and ParticipantesTotal add up every published jornada (the home shows the whole event, not a day).
+	BoteTotal          int64 `json:"boteTotal"`
+	ParticipantesTotal int   `json:"participantesTotal"`
+	MercadosAbiertos   int   `json:"mercadosAbiertos"`
 	// CierreAt is the close of the bets of the jornada (its «hora de cierre», backoffice juegos/config); null if unset.
 	CierreAt  *time.Time       `json:"cierreAt"`
 	Destacado *destacadoPorra  `json:"destacado"`
@@ -205,6 +208,15 @@ func (s *Svc) cargarResumenPorra(ctx context.Context, cid uuid.UUID) (resumenPor
 	}
 	o.TopCategoria = topAtletasPorra(todos, "categoria")
 	o.TopGL = topAtletasPorra(todos, "gl")
+	for _, m := range todos {
+		if !m.Devuelto {
+			o.BoteTotal += m.Bote
+		}
+	}
+	if err := s.a.DB.QueryRow(ctx, `SELECT count(DISTINCT a.fan_id) FROM apuestas a JOIN jornadas j ON j.id = a.jornada_id
+		WHERE j.competition_id = $1 AND j.estado <> 'borrador' AND a.devuelta_at IS NULL`, cid).Scan(&o.ParticipantesTotal); err != nil {
+		return o, err
+	}
 	j, err := s.jornadaHome(ctx, cid)
 	if err != nil || j == nil {
 		return o, err

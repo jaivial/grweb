@@ -15,7 +15,7 @@ const T = {
     porraInfoAria: 'Más información sobre la porra',
     porraInfo: 'Las cuotas se mueven en vivo con cada intento: acierta y escala en la clasificación de la jornada. Juego sin dinero real: las monedas no se compran ni se canjean.',
     jugar: 'Jugar a la Porra', comoSeJuega: 'Cómo se juega', porraCuenta: 'Para jugar necesitas cuenta de fan o de atleta · consultar es libre',
-    bote: 'Bote de la jornada', monedas: 'monedas', participantes: (n: string, cerrada: boolean) => n + ' participantes' + (cerrada ? ' · apuestas cerradas' : ''),
+    bote: 'Bote total', monedas: 'monedas', participantes: (n: string, cerrada: boolean) => n + ' participantes' + (cerrada ? ' · apuestas cerradas' : ''),
     cierranEn: (h: string, m: string) => 'Las apuestas cierran en ' + h + ' horas y ' + m + ' minutos', cierre: 'Cierre de apuestas', jornada: 'Jornada', pronto: 'Próximamente',
     enVivo: 'en vivo', topAtletas: 'Atletas con más monedas apostadas', sinApuestas: 'Aún no hay apuestas. ¡Apuesta por tu favorito!',
     topCategoria: 'ganador categoría', topGl: 'IPF GL',
@@ -30,7 +30,7 @@ const T = {
     porraInfoAria: 'More information about the pool',
     porraInfo: "The odds move live with every attempt: guess right and climb the day's standings. No real money: coins cannot be bought or cashed in.",
     jugar: 'Play the Pool', comoSeJuega: 'How to play', porraCuenta: 'To play you need a fan or athlete account · browsing is free',
-    bote: "Day's pot", monedas: 'coins', participantes: (n: string, cerrada: boolean) => n + ' players' + (cerrada ? ' · bets closed' : ''),
+    bote: 'Total pot', monedas: 'coins', participantes: (n: string, cerrada: boolean) => n + ' players' + (cerrada ? ' · bets closed' : ''),
     cierranEn: (h: string, m: string) => 'Bets close in ' + h + ' hours and ' + m + ' minutes', cierre: 'Bets close', jornada: 'Day', pronto: 'Coming soon',
     enVivo: 'live', topAtletas: 'Athletes with the most coins bet on them', sinApuestas: 'No bets yet. Back your favourite!',
     topCategoria: 'class winner', topGl: 'IPF GL',
@@ -47,6 +47,9 @@ export interface ResumenPorra {
   jornada: { id: string; nombre: string; dia: string; estado: string } | null;
   bote: number;
   participantes: number;
+  /** Pot and players of every jornada together (the home card). */
+  boteTotal?: number;
+  participantesTotal?: number;
   mercadosAbiertos: number;
   /** Close of the bets of the jornada (backoffice «hora de cierre»); null without it. */
   cierreAt: string | null;
@@ -118,10 +121,10 @@ const MEDALLA = [
 
       <div class="grid gap-4 md:grid-cols-3 md:gap-6" aria-live="polite">
         <div [class]="card + ' flex min-w-0 flex-col items-center justify-center gap-2.5 p-6 text-center'">
-          <span [class]="etiqueta">{{ t().bote }}{{ r?.jornada ? ' · ' + r!.jornada!.nombre : '' }}</span>
-          <span class="flex min-w-0 flex-wrap items-baseline justify-center gap-x-2"><span class="min-w-0 font-display text-[clamp(32px,10vw,48px)] leading-[1.25] tracking-[0.04em]">{{ monedas(r?.bote ?? 0) }}</span><span class="text-[14px] font-medium text-text-tertiary">{{ t().monedas }}</span></span>
-          <span class="h-1.5 w-full overflow-hidden rounded-pill bg-white/8"><span class="block h-full rounded-pill bg-[linear-gradient(90deg,#c42b3e,#e6606b)]" [style.width.%]="r?.bote ? 100 : 0"></span></span>
-          <span class="text-[13px] text-[#d1d5db]">{{ t().participantes(num(r?.participantes ?? 0), cerrada()) }}</span>
+          <span [class]="etiqueta">{{ t().bote }}</span>
+          <span class="flex min-w-0 flex-wrap items-baseline justify-center gap-x-2"><span class="min-w-0 font-display text-[clamp(32px,10vw,48px)] leading-[1.25] tracking-[0.04em]">{{ monedas(r?.boteTotal ?? r?.bote ?? 0) }}</span><span class="text-[14px] font-medium text-text-tertiary">{{ t().monedas }}</span></span>
+          <span class="h-1.5 w-full overflow-hidden rounded-pill bg-white/8"><span class="block h-full rounded-pill bg-[linear-gradient(90deg,#c42b3e,#e6606b)]" [style.width.%]="(r?.boteTotal ?? r?.bote) ? 100 : 0"></span></span>
+          <span class="text-[13px] text-[#d1d5db]">{{ t().participantes(num(r?.participantesTotal ?? r?.participantes ?? 0), cerrada()) }}</span>
           @if (cuenta(); as c) {
             <!-- Figma «Cierre de apuestas»: h · min · s until the close set in the backoffice -->
             <span class="font-mono text-[13px] text-text-secondary tabular-nums" role="timer" [attr.aria-label]="tr().cierranEn(c.h, c.m)">{{ tr().cierre }} · {{ c.h }}:{{ c.m }}:{{ c.s }}</span>

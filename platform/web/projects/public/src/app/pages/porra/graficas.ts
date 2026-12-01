@@ -13,8 +13,8 @@ const TOP = 4;
 const COLORES = ['bg-accent', 'bg-warning', 'bg-success', 'bg-text-secondary', 'bg-line-strong'];
 
 const T = {
-  es: { botes: 'Bote por mercado', reparto: 'Reparto del bote', resto: 'Resto', sinPorras: 'Sin porras todavía' },
-  en: { botes: 'Pot per market', reparto: 'Pot split', resto: 'Others', sinPorras: 'No picks yet' },
+  es: { botes: 'Bote por mercado', reparto: 'Reparto del bote', resto: 'Resto', sinPorras: 'Sin porras todavía', sinPorrasEn: 'Sin porras todavía: ' },
+  en: { botes: 'Pot per market', reparto: 'Pot split', resto: 'Others', sinPorras: 'No picks yet', sinPorrasEn: 'No picks yet: ' },
 };
 
 @Component({
@@ -38,10 +38,9 @@ const T = {
     }
     <figure class="flex flex-col gap-3 rounded-md border border-line-subtle bg-bg-card p-3.5">
       <figcaption class="font-mono text-[11px] tracking-[0.08em] text-text-tertiary uppercase">{{ t().reparto }}</figcaption>
-      @for (r of repartos(); track r.id) {
+      @for (r of conPorras(); track r.id) {
         <div class="flex flex-col gap-1">
           @if (repartos().length > 1) { <p class="text-label-s text-text-primary">{{ r.etiqueta }}</p> }
-          @if (r.partes.length) {
             <div class="flex h-3 overflow-hidden rounded-pill bg-bg-field" role="img" [attr.aria-label]="r.resumen">
               @for (p of r.partes; track p.nombre; let i = $index) {
                 <span class="h-full transition-[width] duration-500 motion-reduce:transition-none" [class]="colores[i]" [style.width.%]="p.pct"></span>
@@ -52,10 +51,13 @@ const T = {
                 <li class="inline-flex items-center gap-1"><span class="size-2 rounded-full" [class]="colores[i]"></span>{{ p.nombre }} {{ p.pct }}%</li>
               }
             </ul>
-          } @else {
-            <p class="text-body-xs text-text-tertiary">{{ t().sinPorras }}</p>
-          }
         </div>
+      } @empty {
+        <p class="text-body-xs text-text-tertiary">{{ t().sinPorras }}</p>
+      }
+      @if (conPorras().length && sinPorras().length) {
+        <!-- los mercados sin porras, en una sola línea -->
+        <p class="text-body-xs text-text-tertiary">{{ t().sinPorrasEn }}{{ sinPorras().join(' · ') }}</p>
       }
     </figure>
   `,
@@ -87,4 +89,6 @@ export class GraficasMercados {
       return { id: m.id, etiqueta: this.etiquetas()[i] ?? m.titulo, partes, resumen: partes.map((p) => p.nombre + ' ' + p.pct + '%').join(', ') };
     }),
   );
+  protected readonly conPorras = computed(() => this.repartos().filter((r) => r.partes.length));
+  protected readonly sinPorras = computed(() => this.repartos().filter((r) => !r.partes.length).map((r) => r.etiqueta));
 }
