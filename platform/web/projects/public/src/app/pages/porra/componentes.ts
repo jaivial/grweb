@@ -445,7 +445,7 @@ export class GrAvatarAtleta {
         </span>
         @if (compacto()) {
           <button type="button" class="-my-1 flex size-11 shrink-0 items-center justify-center rounded-full text-text-tertiary hover:text-text-primary" [attr.aria-label]="t().verPerfil(opcion().nombre)" (click)="info.emit()"><gr-icon name="info" [size]="18" /></button>
-          <span class="flex shrink-0 items-center rounded-sm border px-2 py-0.5 font-mono tabular-nums transition-colors" [attr.aria-label]="t().cuotaAria(opcion().nombre, cuotaTxt(), apostado())"
+          <span class="flex w-[4.5rem] shrink-0 items-center justify-center rounded-sm border px-1.5 py-0.5 font-mono tabular-nums transition-colors" [attr.aria-label]="t().cuotaAria(opcion().nombre, cuotaTxt(), apostado())"
             [class]="lider() && cuotaNum() > 0 ? 'border-accent bg-accent-deep text-white' : cuotaNum() > 0 ? 'border-line-strong bg-bg-raised text-text-primary' : 'border-line-subtle bg-bg-surface text-text-muted'">
             <gr-digit-roll class="text-[0.8125rem] leading-[1.125rem] font-bold" [texto]="cuotaTxt()" [valor]="cuotaNum()" />
           </span>
