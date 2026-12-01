@@ -61,6 +61,10 @@ type resumenPorra struct {
 	CierreAt   *time.Time       `json:"cierreAt"`
 	Destacado  *destacadoPorra  `json:"destacado"`
 	Top3       []atletaApostado `json:"top3" doc:"Los 3 atletas con más monedas apostadas en la jornada"`
+	// TopCategoria and TopGL are the call to action of the home: the most backed athletes of all the days together
+	// (absolute values, every level and sex) in the weight class winner markets and in the IPF GL markets.
+	TopCategoria []atletaApostado `json:"topCategoria" doc:"Los 3 más apostados a ganador de categoría de peso, todas las jornadas"`
+	TopGL        []atletaApostado `json:"topGl" doc:"Los 3 más apostados a mejor IPF GL, todas las jornadas"`
 	ServerTime time.Time        `json:"serverTime"`
 }
 
@@ -75,6 +79,7 @@ type atletaApostado struct {
 type atletaAlineacion struct {
 	AtletaID    uuid.UUID  `json:"atletaId"`
 	Nombre      string     `json:"nombre"`
+	FotoURL     string     `json:"fotoUrl,omitempty" doc:"Solo con perfil público e imagen consentida"`
 	Categoria   string     `json:"categoria"`
 	Nota        notaAtleta `json:"nota"`
 	Compitiendo bool       `json:"compitiendo"`
@@ -193,7 +198,13 @@ func (s *Svc) jornadaHome(ctx context.Context, cid uuid.UUID) (*jornada, error) 
 }
 
 func (s *Svc) cargarResumenPorra(ctx context.Context, cid uuid.UUID) (resumenPorra, error) {
-	o := resumenPorra{Top3: []atletaApostado{}, ServerTime: time.Now()}
+	o := resumenPorra{Top3: []atletaApostado{}, TopCategoria: []atletaApostado{}, TopGL: []atletaApostado{}, ServerTime: time.Now()}
+	todos, err := s.mercadosTodasJornadas(ctx, cid)
+	if err != nil {
+		return o, err
+	}
+	o.TopCategoria = topAtletasPorra(todos, "categoria")
+	o.TopGL = topAtletasPorra(todos, "gl")
 	j, err := s.jornadaHome(ctx, cid)
 	if err != nil || j == nil {
 		return o, err
@@ -230,16 +241,46 @@ func (s *Svc) cargarResumenPorra(ctx context.Context, cid uuid.UUID) (resumenPor
 	if err := s.a.DB.QueryRow(ctx, `SELECT count(DISTINCT fan_id) FROM apuestas WHERE jornada_id = $1 AND devuelta_at IS NULL`, j.ID).Scan(&o.Participantes); err != nil {
 		return o, err
 	}
-	o.Top3 = topAtletasPorra(ms)
+	o.Top3 = topAtletasPorra(ms, "")
 	return o, nil
 }
 
-// topAtletasPorra is the top 3 of the home: the athletes with the most coins bet on them across the markets of the
-// jornada (a market whose pot went back to the bettors does not count).
-func topAtletasPorra(ms []mercadoVista) []atletaApostado {
+// mercadosTodasJornadas are the markets of every published jornada of the competition (the home adds them up).
+func (s *Svc) mercadosTodasJornadas(ctx context.Context, cid uuid.UUID) ([]mercadoVista, error) {
+	rows, err := s.a.DB.Query(ctx, selJornada+` FROM jornadas WHERE competition_id = $1 AND estado <> 'borrador' ORDER BY dia`, cid)
+	if err != nil {
+		return nil, err
+	}
+	var js []jornada
+	for rows.Next() {
+		j, err := scanJornada(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		js = append(js, j)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []mercadoVista
+	for i := range js {
+		ms, err := s.mercadosVista(ctx, cid, &js[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ms...)
+	}
+	return out, nil
+}
+
+// topAtletasPorra is a top 3 of the home: the athletes with the most coins bet on them across the given markets,
+// only those of type `tipo` when it is not empty (a market whose pot went back to the bettors does not count).
+func topAtletasPorra(ms []mercadoVista, tipo string) []atletaApostado {
 	suma := map[uuid.UUID]*atletaApostado{}
 	for _, m := range ms {
-		if m.Devuelto {
+		if m.Devuelto || (tipo != "" && m.Tipo != tipo) {
 			continue
 		}
 		for _, op := range m.Opciones {
@@ -342,7 +383,7 @@ func (s *Svc) cargarResumenFantasy(ctx context.Context, cid uuid.UUID) (resumenF
 	}
 	al := &alineacionDestacada{Alias: lider.Alias, Nota: lider.Nota, Atletas: []atletaAlineacion{}}
 	for _, a := range lider.Alineacion {
-		al.Atletas = append(al.Atletas, atletaAlineacion{AtletaID: a.AtletaID, Nombre: a.Nombre, Categoria: a.Categoria, Nota: a.Nota, Compitiendo: enCurso[a.AtletaID]})
+		al.Atletas = append(al.Atletas, atletaAlineacion{AtletaID: a.AtletaID, Nombre: a.Nombre, FotoURL: a.FotoURL, Categoria: a.Categoria, Nota: a.Nota, Compitiendo: enCurso[a.AtletaID]})
 	}
 	o.AlineacionDestacada = al
 	return o, nil

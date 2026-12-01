@@ -163,3 +163,31 @@ func TestNombreSala(t *testing.T) {
 		}
 	}
 }
+
+// M and G: lift podium inside weight class + level, GL relative place inside level + sex (another level apart).
+func TestExtrasDelMarcador(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	a, b, c, d := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	m := &Marcador{Atletas: []MarcadorAtleta{
+		{AtletaID: a, Sexo: "F", Prueba: "aep2", Categoria: "-63", Mejor: map[string]*float64{"sq": f(120)}, GL: f(90)},
+		{AtletaID: b, Sexo: "F", Prueba: "aep2", Categoria: "-63", Mejor: map[string]*float64{"sq": f(110)}, GL: f(80)},
+		{AtletaID: c, Sexo: "F", Prueba: "aep2", Categoria: "-72", Mejor: map[string]*float64{"sq": f(150)}, GL: f(70)},
+		{AtletaID: d, Sexo: "F", Prueba: "aep3", Categoria: "-63", Mejor: map[string]*float64{"sq": f(200)}, GL: f(99)},
+	}}
+	ex := extrasDelMarcador(m)
+	if ex[a].PuestoMov["sq"] != 1 || ex[b].PuestoMov["sq"] != 2 || ex[c].PuestoMov["sq"] != 1 || ex[d].PuestoMov["sq"] != 1 {
+		t.Fatalf("puestos de sentadilla: %+v", ex)
+	}
+	if ex[a].PuestoGL != 1 || ex[c].PuestoGL != 3 || ex[a].TotalGL != 3 || ex[d].TotalGL != 1 {
+		t.Fatalf("puestos GL: %+v", ex)
+	}
+	p := puntosPorDefecto()
+	ma := m.Atletas[2]
+	ma.Intentos = map[string][]MarcadorIntento{"sq": intentos("valido")}
+	n := calcularNota(p, &ma, ex[c])
+	// A 5/9 + M 0,4 − G 0,75
+	if want := redondeo2(5.0/9 + 0.4 - 0.75); n.Nota != want {
+		t.Fatalf("nota = %v, quiero %v", n.Nota, want)
+	}
+}
+
