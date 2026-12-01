@@ -497,7 +497,14 @@ func conflictos(cfg Config, loc *time.Location, fl []Sesion, sinSesion, sinCateg
 				activos++
 			}
 		}
-		if activos > cfg.MaxPorSesion {
+		if len(f.Grupos) > 0 {
+			// Sessions with groups: the maximum applies to each group (the AEP schedule runs two groups per session).
+			for _, g := range f.Grupos {
+				if len(g.Atletas) > cfg.MaxPorSesion {
+					add(f, "exceso", true, fmt.Sprintf("El grupo %d (sesión de las %s) tiene %d atletas", g.Numero, hhmm(f.Inicio, loc), len(g.Atletas)), fmt.Sprintf("Máximo %d por grupo: añade otro grupo con la misma categoría para repartirlos.", cfg.MaxPorSesion))
+				}
+			}
+		} else if activos > cfg.MaxPorSesion {
 			add(f, "exceso", true, fmt.Sprintf("La sesión de las %s tiene %d atletas", hhmm(f.Inicio, loc), activos), fmt.Sprintf("Máximo %d (reglamento del evento).", cfg.MaxPorSesion))
 		}
 		if len(f.Atletas) == 0 {
