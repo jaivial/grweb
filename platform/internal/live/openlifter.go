@@ -50,7 +50,7 @@ type SyncOL struct {
 		Atletas    []uuid.UUID `json:"atletas" maxItems:"100" doc:"Atletas del grupo que la mesa tiene en pantalla: el sesion en directo es el suyo"`
 		Movimiento string      `json:"movimiento" enum:"sq,bp,dl"`
 		Juzgado    *bool       `json:"juzgado,omitempty" doc:"La mesa ya ha juzgado algún intento de ese grupo. Sin juzgar, el directo solo lo sigue si ya está en directo"`
-	} `json:"estado,omitempty" doc:"Grupo y movimiento que la mesa tiene en pantalla (solo cuando ya ha juzgado algún intento de ese grupo)"`
+	} `json:"estado,omitempty" doc:"Grupo y movimiento que la mesa tiene en pantalla"`
 	Turno   *TurnoOL   `json:"turno,omitempty" doc:"Orden de la mesa: quién está en la barra y quién sigue, también sin perfil en GR Cup"`
 	Atletas []AtletaOL `json:"atletas" maxItems:"500"`
 }
