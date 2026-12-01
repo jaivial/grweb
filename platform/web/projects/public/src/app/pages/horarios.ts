@@ -117,10 +117,10 @@ const T = {
       } @else {
         <div class="flex w-full max-w-[880px] flex-col gap-3 min-[960px]:mx-auto">
           @if (h.dias.length > 1) {
-            <nav class="-mx-5 flex gap-1 overflow-x-auto px-5 [scrollbar-width:none] md:mx-0 md:px-0" [attr.aria-label]="t().dias">
+            <nav class="flex flex-wrap justify-center gap-1 md:flex-nowrap md:justify-start" [attr.aria-label]="t().dias">
               @for (d of h.dias; track d.fecha) {
                 <button type="button" (click)="dia.set(d.fecha)" [attr.aria-current]="diaSel()?.fecha === d.fecha ? 'date' : null"
-                  class="relative h-11 shrink-0 px-3 font-display text-[18px] uppercase italic" [class]="diaSel()?.fecha === d.fecha ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'">
+                  class="relative h-11 basis-[calc(50%-2px)] px-3 text-center font-display md:basis-auto md:shrink-0 text-[18px] uppercase italic" [class]="diaSel()?.fecha === d.fecha ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'">
                   {{ diaTab(d.fecha, i18n.locale()) }}@if (diaSel()?.fecha === d.fecha) { <span class="absolute inset-x-3 bottom-0 h-0.5 bg-accent"></span> }
                 </button>
               }
