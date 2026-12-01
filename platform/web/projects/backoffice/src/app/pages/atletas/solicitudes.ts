@@ -404,8 +404,10 @@ type Dialogo = 'aprobar' | 'rechazar' | 'borrar' | null;
           @if (d.esMenor && !esAutorizacion()) {
             <gr-alert [tone]="d.autorizacion ? 'success' : 'warning'" title="Menor de {{ d.edad }} años · {{ d.autorizacion ? 'autorización guardada' : 'falta autorización' }}">
               {{ d.autorizacion ? 'La autorización firmada está guardada en privado.' : 'Al aprobar se pide la autorización al tutor automáticamente. Si ya la tienes, súbela aquí.' }}
-              @if (d.atletaId && !d.autorizacion) {
-                <button alertAction type="button" grButton size="s" icon="send" class="mt-2" [loading]="pidiendo()" (click)="pedirAutorizacionTutor(d.atletaId!)">Enviar petición al tutor (email y WhatsApp)</button>
+              @if (!d.autorizacion) {
+                <button alertAction type="button" grButton size="s" icon="send" class="mt-2" [loading]="pidiendo()" [disabled]="!d.atletaId"
+                  [attr.title]="d.atletaId ? null : 'La solicitud aún no tiene ficha de atleta: al aprobarla se envía sola'" (click)="pedirAutorizacionTutor(d.atletaId)">Enviar plantilla de autorización (email y WhatsApp)</button>
+                @if (!d.atletaId) { <span class="mt-1 block text-body-xs text-text-tertiary">Aún sin ficha de atleta: se podrá enviar al enlazarla o se enviará sola al aprobar.</span> }
               }
             </gr-alert>
             <section class="flex flex-col gap-2">
