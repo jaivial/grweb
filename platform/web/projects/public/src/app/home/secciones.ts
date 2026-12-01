@@ -14,6 +14,7 @@ import { DivisionPipe, I18n, LocPipe, divisionEn } from '../core/i18n';
 import { ANCHO, GLOW, GrCabecera, GrEyebrow, GrTitulo, SECCION, sinNumero, textoTitulo } from './bloques';
 import { GrInscripcionesCerradas } from '../core/inscripcion-aep';
 import { diaCorto } from './juegos';
+import { GrSesionHorario } from '../core/sesion-horario';
 
 const str = (s: Seccion | undefined, k: string) => (s?.[k] as string | undefined) ?? '';
 const list = <T,>(s: Seccion | undefined, k: string) => ((s?.[k] as T[] | undefined) ?? []);
@@ -579,7 +580,7 @@ interface FilaHorario { t: string; flight?: PubFlight; item?: { titulo: string; 
  */
 @Component({
   selector: 'gr-sec-horarios',
-  imports: [RouterLink, GrButton, GrIcon, GrTitulo, LocPipe, DivisionPipe],
+  imports: [RouterLink, GrButton, GrIcon, GrTitulo, LocPipe, DivisionPipe, GrSesionHorario],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: SECCION + ' bg-bg-base' },
   template: `
@@ -660,15 +661,10 @@ interface FilaHorario { t: string; flight?: PubFlight; item?: { titulo: string; 
             } @else if (r.flight; as f) {
               <!-- BIZ-179: «Todos» is a plain row (no accordion); the athletes only show in «Detallado» -->
               @let abierto = vista() === 'detallado';
-              <li class="overflow-hidden rounded-xl border bg-bg-card" [class]="f.estado === 'en_curso' ? 'border-accent/70' : 'border-line-subtle'" [class.opacity-60]="f.estado === 'finalizado'">
-                <div class="flex w-full items-center gap-4 p-4 md:px-5">
-                  <span class="flex min-w-0 flex-1 flex-col gap-1">
-                    <span class="flex items-center gap-2"><span class="text-label-xs text-white uppercase">{{ f.sexo === 'F' ? tx().femenino : tx().masculino }}</span>@if (ep(f); as e) { <span class="inline-flex h-5 items-center rounded-sm border border-accent/50 px-1.5 text-mono-xs text-accent-text">{{ e }}</span> }</span>
-                    <span class="text-display-2xs">{{ pesos(f) }}</span>
-                    <span class="text-body-xs text-text-tertiary">{{ f.total }} atletas · Pesaje {{ hora(f.pesajeInicio) }}–{{ hora(f.pesajeFin) }}</span>
-                  </span>
-                  <span class="flex shrink-0 items-center gap-2 text-ui-h3 tabular-nums"><gr-icon name="clock" [size]="22" class="text-text-tertiary" />{{ hora(f.inicioEstimado || f.inicio) }}</span>
-                </div>
+              <li [class.opacity-60]="f.estado === 'finalizado'">
+                <!-- Official AEP schedule layout: «Sesión N · AEP X», groups with their classes, the time (white) on the right -->
+                <gr-sesion-horario [h]="f" [hora]="hora(f.inicioEstimado || f.inicio)" [pesos]="pesos(f)">
+                <p class="text-body-xs text-text-tertiary">{{ f.total }} atletas · Pesaje {{ hora(f.pesajeInicio) }}–{{ hora(f.pesajeFin) }}</p>
                 @if (abierto) {
                   @if (ats(f).length) {
                     <ul class="border-t border-line-subtle">
@@ -689,6 +685,7 @@ interface FilaHorario { t: string; flight?: PubFlight; item?: { titulo: string; 
                     <p class="border-t border-line-subtle px-4 py-3 text-body-s text-text-tertiary md:px-5">{{ listos() ? tx().sinAsig : tx().cargando }}</p>
                   }
                 }
+                </gr-sesion-horario>
               </li>
             }
           } @empty {

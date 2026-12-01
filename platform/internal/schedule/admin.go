@@ -350,7 +350,12 @@ func (s *Svc) registerAdmin() {
 			}
 			loc := s.loc(ctx, in.CID)
 			accion := ""
-			_, err := s.change(ctx, in.CID, in.IfMatch, "", func(tx pgx.Tx) error {
+			// The groups take athletes by the session's AEP level: a level change re-runs the automatic assignment.
+			ats, err := s.confirmados(ctx, in.CID)
+			if err != nil {
+				return nil, err
+			}
+			_, err = s.change(ctx, in.CID, in.IfMatch, "", func(tx pgx.Tx) error {
 				cfg, _, _, _, err := loadConfig(ctx, tx, in.CID)
 				if err != nil {
 					return err
@@ -402,6 +407,9 @@ func (s *Svc) registerAdmin() {
 				if err == nil {
 					s.a.Log.Info("[BIZ-202] schedule_sesion_editada", "competition_id", in.CID, "sesion_id", in.ID, "dia", dia, "inicio", hhmm(ini, loc),
 						"pesaje", hhmm(pi, loc)+"–"+hhmm(pf, loc), "sexo", sexo, "categorias", strings.Join(cats, ","), "nivel", prueba)
+				}
+				if err == nil && prueba != f.Prueba {
+					_, err = asignarGrupos(ctx, tx, in.CID, ats)
 				}
 				return err
 			}, func() string { return accion })

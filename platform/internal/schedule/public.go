@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,7 +45,17 @@ type PubSesion struct {
 	PesajeInicio time.Time   `json:"pesajeInicio"`
 	PesajeFin    time.Time   `json:"pesajeFin"`
 	Total        int         `json:"total" doc:"Atletas de la sesión"`
+	Numero       int         `json:"numero" doc:"Número de la sesión en el evento («Sesión 5»)"`
+	Grupos       []PubGrupo  `json:"grupos" doc:"Grupos de la sesión con sus categorías por sexo (vacío: sesión sin grupos)"`
 	Atletas      []PubAtleta `json:"atletas,omitempty" doc:"Solo en la caché interna: la web los pide paginados en …/horarios/{id}/atletas"`
+}
+
+// PubGrupo is a group of a session in /horarios: «Grupo 3 · Hombres −105, −120».
+type PubGrupo struct {
+	Numero    int      `json:"numero"`
+	Femenino  []string `json:"femenino"`
+	Masculino []string `json:"masculino"`
+	Nota      string   `json:"nota,omitempty"`
 }
 
 // PubDia is a day of /horarios.
@@ -125,11 +136,26 @@ func (s *Svc) horarios(ctx context.Context, c compref.Comp) (Horarios, error) {
 	if v != nil && visible {
 		pub, fresh := s.publicos(ctx, c.ID)
 		h.Publicado, h.Version, h.ActualizadoAt, h.ZonaHoraria = true, v.Numero, v.At, v.Snapshot.ZonaHoraria
+		nSes, nGrupo := 0, 0
 		for _, d := range v.Snapshot.Dias {
 			pd := PubDia{Fecha: d.Fecha, Puertas: d.Puertas, Notas: d.Notas, Agenda: d.Agenda, Sesiones: []PubSesion{}}
-			for _, f := range d.Sesiones {
+			ses := slices.Clone(d.Sesiones)
+			slices.SortStableFunc(ses, func(a, b SnapSesion) int { return a.Inicio.Compare(b.Inicio) })
+			for _, f := range ses {
+				nSes++
 				pf := PubSesion{ID: f.ID, Prueba: f.Prueba, EP: nombrePrueba(f.Prueba), Titulo: f.Titulo, Sexo: f.Sexo, Inicio: f.Inicio, Fin: f.Fin,
-					PesajeInicio: f.PesajeInicio, PesajeFin: f.PesajeFin, Total: len(f.Atletas), Atletas: []PubAtleta{}}
+					PesajeInicio: f.PesajeInicio, PesajeFin: f.PesajeFin, Total: len(f.Atletas), Atletas: []PubAtleta{}, Numero: nSes, Grupos: []PubGrupo{}}
+				for _, g := range f.Grupos {
+					nGrupo++
+					pg := PubGrupo{Numero: nGrupo, Femenino: g.Femenino, Masculino: g.Masculino, Nota: g.Nota}
+					if pg.Femenino == nil {
+						pg.Femenino = []string{}
+					}
+					if pg.Masculino == nil {
+						pg.Masculino = []string{}
+					}
+					pf.Grupos = append(pf.Grupos, pg)
+				}
 				for _, a := range f.Atletas {
 					// The current visibility wins over the frozen one: a profile hidden after publishing (consent withdrawn,
 					// erased…) disappears at once, and one that became public later (a minor whose guardian's

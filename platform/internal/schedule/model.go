@@ -93,6 +93,8 @@ type Sesion struct {
 	Directo      Directo        `json:"directo"`
 	Publicado    bool           `json:"publicado" doc:"Está en la versión publicada (admite estado en directo)"`
 	Avisos       []string       `json:"avisos" doc:"Conflictos que afectan a esta sesión (texto corto)"`
+	Numero       int            `json:"numero" doc:"Número de la sesión en el evento («Sesión 5»), por día y hora"`
+	Grupos       []Grupo        `json:"grupos" doc:"Grupos de la sesión: categorías por sexo, atletas asignados automáticamente"`
 }
 
 // AgendaItem is another moment of the day (doors, awards…).
@@ -283,6 +285,11 @@ func (s *Svc) cargar(ctx context.Context, cid uuid.UUID) (Borrador, map[uuid.UUI
 	if b.Sesiones == nil {
 		b.Sesiones = []Sesion{}
 	}
+	gs, de, err := loadGrupos(ctx, s.a.DB, cid)
+	if err != nil {
+		return Borrador{}, nil, nil, err
+	}
+	conGrupos(b.Sesiones, gs, de)
 	b.SinSesion = []SesionAtleta{}
 	for _, a := range ats {
 		if !asignado[a.ID] {
@@ -490,7 +497,14 @@ func conflictos(cfg Config, loc *time.Location, fl []Sesion, sinSesion, sinCateg
 				activos++
 			}
 		}
-		if activos > cfg.MaxPorSesion {
+		if len(f.Grupos) > 0 {
+			// Sessions with groups: the maximum applies to each group (the AEP schedule runs two groups per session).
+			for _, g := range f.Grupos {
+				if len(g.Atletas) > cfg.MaxPorSesion {
+					add(f, "exceso", true, fmt.Sprintf("El grupo %d (sesión de las %s) tiene %d atletas", g.Numero, hhmm(f.Inicio, loc), len(g.Atletas)), fmt.Sprintf("Máximo %d por grupo: añade otro grupo con la misma categoría para repartirlos.", cfg.MaxPorSesion))
+				}
+			}
+		} else if activos > cfg.MaxPorSesion {
 			add(f, "exceso", true, fmt.Sprintf("La sesión de las %s tiene %d atletas", hhmm(f.Inicio, loc), activos), fmt.Sprintf("Máximo %d (reglamento del evento).", cfg.MaxPorSesion))
 		}
 		if len(f.Atletas) == 0 {
