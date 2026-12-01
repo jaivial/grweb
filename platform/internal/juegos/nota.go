@@ -1,8 +1,11 @@
 // nota.go: the 0–10 grade of an athlete (BIZ-143). Pure functions over the live scoreboard: a jury correction just
 // yields another grade on the next sync, so the recalculation is idempotent by construction.
 //
-//	nota = A + B + C − nulo × nulos, acotada a 0–10
-//	A = intentos × válidos ÷ 9 · B = puesto en su categoría · C = pleno 9/9, récord y total (tope 2,0)
+//	nota = A + B + M + G + C − nulo × nulos, acotada a 0–10
+//	A = intentos × válidos ÷ 9 · B = puesto en su categoría (total, lo que más pesa)
+//	M = podio de cada movimiento (mejor sentadilla, banca y peso muerto) en su categoría y nivel
+//	G = posición relativa en IPF GL en su nivel y sexo (de +0,75 el primero a −0,75 el último)
+//	C = pleno 9/9, récord y total (tope 2,0)
 //	3 nulos en un mismo movimiento (blanqueo) = 0,0 absoluto.
 package juegos
 
@@ -17,9 +20,16 @@ import (
 // topeBonus caps C (pleno + récord + total).
 const topeBonus = 2.0
 
+// podioMovimiento is M: what 1.º, 2.º and 3.º in the best lift of a movement add (category and level), always
+// below B, the place by total.
+var podioMovimiento = [3]float64{0.4, 0.25, 0.1}
+
+// rangoGL is G at both ends: the GL leader of the level and sex gets +rangoGL, the last one −rangoGL.
+const rangoGL = 0.75
+
 // notaLinea is one line of the breakdown of a grade («Intentos válidos 6/9 · +3,33»).
 type notaLinea struct {
-	Concepto string  `json:"concepto" enum:"intentos,puesto,pleno,record_personal,record_competicion,total,nulos,blanqueo"`
+	Concepto string  `json:"concepto" enum:"intentos,puesto,movimiento,gl,pleno,record_personal,record_competicion,total,nulos,blanqueo"`
 	Valor    float64 `json:"valor"`
 }
 
@@ -41,6 +51,66 @@ type notaAtleta struct {
 type notaExtras struct {
 	RecordPersonal    bool
 	RecordCompeticion bool
+	// PuestoMov is the place in the best lift of each movement inside his weight class and level (0 = none).
+	PuestoMov map[string]int
+	// PuestoGL / TotalGL: place by IPF GL inside his level and sex, and how many have GL there.
+	PuestoGL, TotalGL int
+}
+
+// extrasDelMarcador ranks every athlete by best lift (weight class + level) and by GL (level + sex), the
+// relative places that feed M and G.
+func extrasDelMarcador(m *Marcador) map[uuid.UUID]notaExtras {
+	out := map[uuid.UUID]notaExtras{}
+	if m == nil {
+		return out
+	}
+	type par struct {
+		id uuid.UUID
+		v  float64
+	}
+	rank := func(grupos map[string][]par, fijar func(id uuid.UUID, pos, n int)) {
+		for _, g := range grupos {
+			sort.SliceStable(g, func(i, k int) bool { return g[i].v > g[k].v })
+			for i := range g {
+				pos := i + 1
+				if i > 0 && g[i].v == g[i-1].v { // empate: mismo puesto
+					pos = 0
+					for k := i - 1; k >= 0 && g[k].v == g[i].v; k-- {
+						pos = k + 1
+					}
+				}
+				fijar(g[i].id, pos, len(g))
+			}
+		}
+	}
+	for i := range m.Atletas {
+		out[m.Atletas[i].AtletaID] = notaExtras{PuestoMov: map[string]int{}}
+	}
+	for _, mv := range movimientos {
+		grupos := map[string][]par{}
+		for i := range m.Atletas {
+			ma := &m.Atletas[i]
+			if v := ma.Mejor[mv]; v != nil && *v > 0 && ma.Categoria != "" {
+				k := ma.Sexo + "|" + ma.Prueba + "|" + ma.Categoria
+				grupos[k] = append(grupos[k], par{ma.AtletaID, *v})
+			}
+		}
+		rank(grupos, func(id uuid.UUID, pos, _ int) { out[id].PuestoMov[mv] = pos })
+	}
+	grupos := map[string][]par{}
+	for i := range m.Atletas {
+		ma := &m.Atletas[i]
+		if ma.GL != nil && *ma.GL > 0 {
+			k := ma.Sexo + "|" + ma.Prueba
+			grupos[k] = append(grupos[k], par{ma.AtletaID, *ma.GL})
+		}
+	}
+	rank(grupos, func(id uuid.UUID, pos, n int) {
+		e := out[id]
+		e.PuestoGL, e.TotalGL = pos, n
+		out[id] = e
+	})
+	return out
 }
 
 func redondeo2(v float64) float64 { return math.Round(v*100) / 100 }
@@ -78,6 +148,16 @@ func calcularNota(p PuntosCfg, ma *MarcadorAtleta, ex notaExtras) notaAtleta {
 	total := linea("intentos", p.Intentos*float64(n.Validos)/9)
 	if ma.PuestoCategoria >= 1 && ma.PuestoCategoria <= len(p.Puesto) {
 		total += linea("puesto", p.Puesto[ma.PuestoCategoria-1])
+	}
+	mov := 0.0
+	for _, mv := range movimientos {
+		if pos := ex.PuestoMov[mv]; pos >= 1 && pos <= len(podioMovimiento) {
+			mov += podioMovimiento[pos-1]
+		}
+	}
+	total += linea("movimiento", mov)
+	if ex.TotalGL >= 2 && ex.PuestoGL >= 1 {
+		total += linea("gl", rangoGL*(1-2*float64(ex.PuestoGL-1)/float64(ex.TotalGL-1)))
 	}
 	bonus := 0.0
 	sumar := func(concepto string, v float64) {
@@ -163,8 +243,9 @@ func notasDelMarcador(p PuntosCfg, m *Marcador) map[uuid.UUID]notaAtleta {
 	if m == nil {
 		return out
 	}
+	ex := extrasDelMarcador(m)
 	for i := range m.Atletas {
-		out[m.Atletas[i].AtletaID] = calcularNota(p, &m.Atletas[i], notaExtras{})
+		out[m.Atletas[i].AtletaID] = calcularNota(p, &m.Atletas[i], ex[m.Atletas[i].AtletaID])
 	}
 	return out
 }

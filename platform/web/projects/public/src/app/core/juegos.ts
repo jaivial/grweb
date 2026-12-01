@@ -137,7 +137,7 @@ export interface FilaPorra {
 }
 
 /** Un concepto del desglose de la nota de un atleta (A intentos, B puesto, C bonus, nulos y blanqueo). */
-export type ConceptoNota = 'intentos' | 'puesto' | 'pleno' | 'record_personal' | 'record_competicion' | 'total' | 'nulos' | 'blanqueo';
+export type ConceptoNota = 'intentos' | 'puesto' | 'movimiento' | 'gl' | 'pleno' | 'record_personal' | 'record_competicion' | 'total' | 'nulos' | 'blanqueo';
 
 /** La nota 0,0–10,0 de un atleta con su desglose (`tieneNota` = ya ha hecho algún intento). */
 export interface Nota {
