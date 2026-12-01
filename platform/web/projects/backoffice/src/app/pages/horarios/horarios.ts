@@ -1103,7 +1103,7 @@ export class HorariosPage {
     return { comun: a.slice(0, i).join(' · '), antes: a.slice(i).join(' · '), despues: b.slice(i).join(' · ') };
   }
 
-  /** «Publicar horarios» on/off: the web shows the published version or its fallback (no new version, no notices). */
+  /** «Publicar horarios» on/off: the web shows the published version or its fallback (no new version). Switching it on tells the athletes of the published version (once per version). */
   protected async cambiarVisible(visible: boolean): Promise<void> {
     // One click = one toggle: a second click delivered before the disabled switch is rendered (same frame) or while
     // the confirmation is open must not start the opposite change; the switch goes back to the change in progress.
@@ -1119,7 +1119,7 @@ export class HorariosPage {
     }
     try {
       await this.api.visibilidad(this.cid(), visible);
-      this.toasts.success(visible ? 'Horarios visibles en la web' : 'Horarios ocultos en la web', visible && !this.raw()?.publicado ? 'Se verán en cuanto publiques una versión.' : undefined);
+      this.toasts.success(visible ? 'Horarios visibles en la web' : 'Horarios ocultos en la web', visible ? (this.raw()?.publicado ? 'Los atletas de la versión publicada reciben su horario por email y WhatsApp.' : 'Se verán en cuanto publiques una versión.') : undefined);
       await this.cargar();
     } catch (e) {
       this.webVisible.set(!visible);

@@ -31,6 +31,7 @@ type SnapAtleta struct {
 	Sexo           string    `json:"sexo"`
 	Categoria      string    `json:"categoria"`
 	Lote           int       `json:"lote"`
+	Grupo          int       `json:"grupo,omitempty" doc:"Número del grupo en el evento (0: sin grupo)"`
 }
 
 // SnapSesion is a sesion in a published version.
@@ -123,13 +124,19 @@ func snapshot(b Borrador, byID map[uuid.UUID]atleta, numero int) Snapshot {
 		}
 	}
 	for _, f := range b.Sesiones {
+		grupoDe := map[uuid.UUID]int{}
+		for _, g := range f.Grupos {
+			for _, id := range g.Atletas {
+				grupoDe[id] = g.Numero
+			}
+		}
 		var as []SnapAtleta
 		for _, fa := range f.Atletas {
 			a, ok := byID[fa.ID]
 			if fa.Baja || !ok {
 				continue
 			}
-			sa := SnapAtleta{ID: a.ID, Publico: a.Publico, Sexo: a.Sexo, Categoria: a.Categoria, Lote: len(as) + 1}
+			sa := SnapAtleta{ID: a.ID, Publico: a.Publico, Sexo: a.Sexo, Categoria: a.Categoria, Lote: len(as) + 1, Grupo: grupoDe[a.ID]}
 			if a.Publico {
 				sa.Slug, sa.Nombre, sa.Club, sa.DivisionNombre = a.Slug, a.Nombre, a.Club, a.DivisionNombre
 			}
@@ -403,6 +410,7 @@ type asignacion struct {
 	Sesion       string    `json:"sesion,omitempty" doc:"BIZ-202: sexo y categorías de la sesión"`
 	Nivel        string    `json:"nivel,omitempty" doc:"BIZ-202: AEP-1/2/3"`
 	Antes        string    `json:"antes,omitempty" doc:"BIZ-202: horario publicado anterior (texto)"`
+	Grupo        string    `json:"grupo,omitempty" doc:"«Sesión 2 · Grupo 3» (número de sesión y de grupo en el evento)"`
 }
 
 // aplicarIn is the body of athletes' PUT /internal/competiciones/{cid}/horarios.
@@ -410,10 +418,16 @@ type asignacion struct {
 // holds each athlete's previous position, the «antes» text of the notice.
 func asignacionesDe(sn Snapshot, antes map[uuid.UUID]posicion, loc *time.Location) []asignacion {
 	out := []asignacion{}
+	n := 0
 	for _, dd := range sn.Dias {
 		for _, f := range dd.Sesiones {
+			n++ // sessions are numbered in event order (day, time), as the public page does
 			for _, a := range f.Atletas {
-				as := asignacion{AtletaID: a.ID, Dia: dd.Fecha, Lote: a.Lote, Inicio: f.Inicio, PesajeInicio: f.PesajeInicio, PesajeFin: f.PesajeFin, Sesion: f.Titulo, Nivel: nombrePrueba(f.Prueba)}
+				as := asignacion{AtletaID: a.ID, Dia: dd.Fecha, Lote: a.Lote, Inicio: f.Inicio, PesajeInicio: f.PesajeInicio, PesajeFin: f.PesajeFin, Sesion: f.Titulo, Nivel: nombrePrueba(f.Prueba),
+					Grupo: fmt.Sprintf("Sesión %d", n)}
+				if a.Grupo > 0 {
+					as.Grupo += fmt.Sprintf(" · Grupo %d", a.Grupo)
+				}
 				if q, ok := antes[a.ID]; ok {
 					as.Antes = q.texto(loc)
 				}
@@ -529,6 +543,10 @@ func (s *Svc) preparar(ctx context.Context, cid uuid.UUID, prueba string) (Borra
 }
 
 func (s *Svc) publicar(ctx context.Context, cid uuid.UUID, ifm, prueba string, avisarAtletas, avisarSeguidores bool) (Publicado, error) {
+	ifm, err := s.asignarAlPublicar(ctx, cid, ifm)
+	if err != nil {
+		return Publicado{}, err
+	}
 	b, _, prev, sn, d, err := s.preparar(ctx, cid, prueba)
 	if err != nil {
 		return Publicado{}, err
@@ -620,6 +638,23 @@ func (s *Svc) publicar(ctx context.Context, cid uuid.UUID, ifm, prueba string, a
 	return out, nil
 }
 
+// asignarAlPublicar places the athletes confirmed since the last change in their group (AEP level, sex and weight
+// class) before the snapshot is built, so nobody with an athlete profile is left out of a publication by hand. Only
+// when the draft has groups; the If-Match is checked here and is spent (the assignment moves the revision).
+func (s *Svc) asignarAlPublicar(ctx context.Context, cid uuid.UUID, ifm string) (string, error) {
+	var n int
+	if err := s.a.DB.QueryRow(ctx, `SELECT count(*) FROM grupos WHERE competition_id = $1`, cid).Scan(&n); err != nil {
+		return ifm, err
+	}
+	if n == 0 {
+		return ifm, nil
+	}
+	if err := s.cambioGrupos(ctx, cid, ifm, "asignó los atletas a sus grupos al publicar", nil); err != nil {
+		return ifm, err
+	}
+	return "", nil
+}
+
 func (s *Svc) registerPublicar() {
 	api := s.a.API
 	type pruebaQ struct {
@@ -688,7 +723,14 @@ func (s *Svc) registerPublicar() {
 				} else if v != nil {
 					ap := aplicarIn{Version: v.Numero, Asignaciones: []asignacion{}, Afectados: []uuid.UUID{}}
 					if in.Body.Visible {
+						// Making the schedule public is when the athletes learn it: email + WhatsApp to everyone placed
+						// in this version (athletes skips whoever was already told of it).
 						ap.Asignaciones = asignacionesDe(v.Snapshot, nil, s.loc(ctx, in.CID))
+						for _, a := range ap.Asignaciones {
+							ap.Afectados = append(ap.Afectados, a.AtletaID)
+						}
+						ap.AvisarAtletas, ap.Primera = true, true
+						s.a.Log.Info("schedule_visibilidad_avisos", "competition_id", in.CID, "version", v.Numero, "atletas", len(ap.Afectados))
 					}
 					if err := s.athletes.Do(ctx, http.MethodPut, "/internal/competiciones/"+in.CID.String()+"/horarios", ap, nil); err != nil {
 						s.a.Log.Warn("athletes horarios", "err", err)
