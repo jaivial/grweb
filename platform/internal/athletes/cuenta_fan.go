@@ -27,6 +27,8 @@ type cuentaFan struct {
 	AtletaID     uuid.UUID `json:"atletaId"`
 	Telefono     string    `json:"telefono"`
 	PasswordHash string    `json:"passwordHash"`
+	Version      int64     `json:"version"`
+	Baneado      bool      `json:"baneado"`
 }
 
 func normEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }

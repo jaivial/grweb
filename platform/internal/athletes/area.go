@@ -339,15 +339,19 @@ func (s *Svc) registerArea() {
 			if err != nil {
 				return o, nil
 			}
-			f := fanauth.Fan{CompetitionID: r.CompetitionID, AtletaID: r.ID, Verificado: true}
-			err = s.a.DB.QueryRow(ctx, `SELECT id, tipo, alias::text, version FROM fans
-				WHERE competition_id = $1 AND atleta_id = $2 AND (baneado_hasta IS NULL OR baneado_hasta <= now())
-				ORDER BY created_at LIMIT 1`, r.CompetitionID, r.ID).Scan(&f.ID, &f.Tipo, &f.Alias, &f.Ver)
-			if errors.Is(err, pgx.ErrNoRows) {
+			// fans owns the accounts (its own database): one account per email, it must be this athlete's.
+			if r.Email == nil {
 				return o, nil
-			} else if err != nil {
-				return nil, err
 			}
+			c, err := cuentaFanDe(ctx, s.fansSvc, r.CompetitionID, *r.Email)
+			if err != nil {
+				s.a.Log.Warn("athletes: fans no disponible para la sesión de directo", "err", err)
+				return o, nil
+			}
+			if c == nil || c.AtletaID != r.ID || c.Baneado {
+				return o, nil
+			}
+			f := fanauth.Fan{ID: c.ID, CompetitionID: r.CompetitionID, Tipo: c.Tipo, Alias: c.Alias, AtletaID: r.ID, Ver: c.Version, Verificado: true}
 			tok, err := fanauth.Sign(s.fans.Key, f)
 			if err != nil {
 				return nil, err

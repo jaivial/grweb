@@ -93,6 +93,8 @@ func (s *Svc) registerCuentaAtleta() {
 			AtletaID     uuid.UUID `json:"atletaId"`
 			Telefono     string    `json:"telefono"`
 			PasswordHash string    `json:"passwordHash" doc:"Hash argon2id (el área de atleta entra con la misma contraseña)"`
+			Version      int64     `json:"version" doc:"Versión de sesión (para firmar un token válido)"`
+			Baneado      bool      `json:"baneado" doc:"Expulsado ahora mismo"`
 		}
 	}
 	huma.Register(s.a.API, huma.Operation{OperationID: "internal-fan-por-email", Method: http.MethodGet, Path: "/internal/competiciones/{cid}/fans/por-email",
@@ -106,8 +108,8 @@ func (s *Svc) registerCuentaAtleta() {
 				return nil, problem.Forbidden("Solo athletes.")
 			}
 			o := &out{}
-			err = s.a.DB.QueryRow(ctx, `SELECT id, alias::text, tipo, COALESCE(atleta_id, '00000000-0000-0000-0000-000000000000'::uuid), telefono, password_hash FROM fans WHERE competition_id = $1 AND email_hash = $2`,
-				in.CID, emailHash(in.Email)).Scan(&o.Body.ID, &o.Body.Alias, &o.Body.Tipo, &o.Body.AtletaID, &o.Body.Telefono, &o.Body.PasswordHash)
+			err = s.a.DB.QueryRow(ctx, `SELECT id, alias::text, tipo, COALESCE(atleta_id, '00000000-0000-0000-0000-000000000000'::uuid), telefono, password_hash, version, COALESCE(baneado_hasta > now(), false) FROM fans WHERE competition_id = $1 AND email_hash = $2`,
+				in.CID, emailHash(in.Email)).Scan(&o.Body.ID, &o.Body.Alias, &o.Body.Tipo, &o.Body.AtletaID, &o.Body.Telefono, &o.Body.PasswordHash, &o.Body.Version, &o.Body.Baneado)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, problem.NotFound("Sin cuenta con ese email.")
 			}
