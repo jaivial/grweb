@@ -604,11 +604,6 @@ interface FilaHorario { t: string; flight?: PubFlight; item?: { titulo: string; 
               </button>
             }
           </div>
-          <div class="order-2 grid grid-cols-3 gap-1 rounded-md border border-line-subtle p-1 md:order-none md:w-[300px]" role="radiogroup" [attr.aria-label]="tx().sexo">
-            @for (g of sexos; track g.k) {
-              <button type="button" role="radio" [attr.aria-checked]="sexo() === g.k" (click)="sexo.set(g.k)" class="h-9 rounded-sm text-label-s" [class]="sexo() === g.k ? 'bg-accent text-white' : 'text-text-secondary hover:text-text-primary'">{{ g.l }}</button>
-            }
-          </div>
           <label class="order-4 flex h-12 flex-1 items-center gap-2 md:order-none rounded-md border border-line-subtle bg-bg-deep px-4 focus-within:border-line-strong">
             <gr-icon name="search" [size]="18" class="text-text-tertiary" />
             <input type="search" class="min-w-0 flex-1 bg-transparent text-body-m outline-none placeholder:text-text-muted" [placeholder]="tx().buscaPh" [attr.aria-label]="tx().buscaAria" [value]="q()" (input)="buscar($any($event.target).value)" />
@@ -708,9 +703,7 @@ export class SecHorarios {
   private readonly api = inject(HorariosPublic);
   protected readonly hora = hora;
   protected readonly vistas: { k: Vista; l: string }[] = [{ k: 'todos', l: this.tx().todos }, { k: 'detallado', l: this.tx().detallado }, { k: 'mio', l: this.tx().miHorario }];
-  protected readonly sexos = [{ k: 'F' as const, l: this.tx().femenino }, { k: 'M' as const, l: this.tx().masculino }, { k: '' as const, l: this.tx().todos }];
   protected readonly vista = signal<Vista>('todos');
-  protected readonly sexo = signal<'F' | 'M' | ''>('');
   protected readonly diaSel = signal(0);
   protected readonly q = signal('');
   /** Full schedule with the athletes (browser only, loaded once when a view needs it). */
@@ -743,7 +736,7 @@ export class SecHorarios {
     const d = this.dias()[this.diaSel()]?.dia;
     if (!d) return [];
     const q = norm(this.q());
-    let fl = d.flights.filter((f) => !this.sexo() || f.sexo === this.sexo());
+    let fl = d.flights; // sessions mix women and men (groups): no sex filter
     if (q.length > 1) fl = fl.filter((f) => this.ats(f).some((a) => norm(a.nombre + ' ' + a.club).includes(q)));
     const rows: FilaHorario[] = fl.map((f) => ({ t: hora(f.inicio), flight: f }));
     if (q.length < 2) rows.push(...d.agenda.map((a) => ({ t: a.hora, item: { titulo: a.titulo, icono: ICONOS[a.icono ?? ''] ?? ('clock' as GrIconName) } })));
