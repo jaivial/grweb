@@ -199,13 +199,14 @@ func aplicarNotasTx(ctx context.Context, tx pgx.Tx, cid uuid.UUID, j jornada, cf
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	extras := extrasDelMarcador(m)
 	for i := range m.Atletas {
 		ma := &m.Atletas[i]
 		previa, existe := aplicadas[ma.AtletaID]
 		if !existe {
 			continue // not a fantasy athlete of this jornada (should not happen)
 		}
-		n := calcularNota(cfg.Puntos, ma, notaExtras{})
+		n := calcularNota(cfg.Puntos, ma, extras[ma.AtletaID])
 		if !n.TieneNota {
 			continue
 		}

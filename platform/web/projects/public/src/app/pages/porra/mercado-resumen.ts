@@ -37,9 +37,9 @@ export function etiquetaDeMercado(m: Mercado, lang: Lang): string {
   imports: [OddsRow],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="mx-auto flex w-full max-w-lg flex-col gap-1 border-b border-line-subtle pb-4" [attr.aria-labelledby]="'vivo-' + mercado().id">
+    <section class="flex w-full flex-col gap-1 pb-4" [class]="incrustado() ? '' : 'mx-auto max-w-lg border-b border-line-subtle'" [attr.aria-labelledby]="'vivo-' + mercado().id">
       <h2 [id]="'vivo-' + mercado().id" class="flex items-center justify-between gap-3 text-label-m text-text-primary">
-        <span>{{ etiqueta() }}</span>
+        <span [class.sr-only]="incrustado()">{{ etiqueta() }}</span>
         <span class="font-mono text-[12px] font-normal text-text-secondary">{{ t().bote }} {{ monedas(mercado().bote) }}</span>
       </h2>
       @if (filas().length) {
@@ -62,6 +62,8 @@ export class MercadoResumen {
   readonly mercado = input.required<Mercado>();
   /** La etiqueta del mercado (la de su categoría o su título). */
   readonly etiqueta = input.required<string>();
+  /** Dentro de otra sección (Mis apuestas): ancho completo y sin repetir el título visible. */
+  readonly incrustado = input(false);
   /** Botón de info de un atleta: abrir su perfil (gr-perfil-atleta). */
   readonly perfil = output<OpcionMercado>();
   protected readonly i18n = inject(I18n);

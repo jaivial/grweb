@@ -7,7 +7,7 @@
  * cuota en vivo, perfil rápido y, al elegir uno, importe con estimación de retorno y «Confirmar porra». «En vivo»: los
  * tres más apostados de cada mercado, con «Ver más».
  */
-import { isPlatformBrowser } from '@angular/common';
+import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, PendingTasks, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -24,11 +24,16 @@ import { CoinBalance } from './componentes';
 import { ComoFunciona } from './como-funciona';
 import { monedas, norm } from './formato';
 import { MercadoResumen, etiquetaDeMercado } from './mercado-resumen';
-import { PRUEBA_TXT, PorraNavegacion, filtrosPorra, mercadosSeleccion, saldoNivelTxt } from './navegacion';
+import { GraficasMercados } from './graficas';
+import { PRUEBA_TXT, PorraNavegacion, filtrosPorra, mercadosSeleccion, pesoCategoria, saldoNivelTxt } from './navegacion';
 import { PerfilAtleta } from './perfil-atleta';
-import { misPorras } from './ranking';
+import { kg, misPorras } from './ranking';
 
-type Vista = 'hacer' | 'en-vivo';
+type Vista = 'hacer' | 'en-vivo' | 'mis-apuestas';
+
+/** Orden de las secciones de «Mis apuestas»: grupo de apuesta, nivel, sexo y peso. */
+const ORDEN_GRUPO: Record<string, number> = { categoria: 0, gl: 1, sq: 2, bp: 3, dl: 4 };
+const grupoDeMercado = (m: Mercado): string => (m.tipo === 'movimiento' ? (m.movimiento ?? '') : m.tipo);
 
 const T = {
   es: {
@@ -38,6 +43,13 @@ const T = {
     juegos: 'Juegos',
     enVivo: 'En vivo',
     hacer: 'Hacer porra',
+    misApuestas: 'Mis apuestas',
+    grupos: { categoria: 'Ganador categoría de peso', gl: 'Mejor total IPF GL', sq: 'Mayor sentadilla', bp: 'Mayor press de banca', dl: 'Mayor peso muerto' } as Record<string, string>,
+    sexos: { F: 'Femenino', M: 'Masculino' } as Record<string, string>,
+    apostarMas: 'Apostar más',
+    sinApuestas: 'Todavía no has hecho ninguna porra.',
+    irHacer: 'Hacer mi primera porra',
+    resumenMercado: 'Cómo va el mercado',
     hola: (n: string) => `Hola, ${n}`,
     errorCarga: 'No hemos podido cargar la porra',
     busca: 'Busca un atleta por nombre',
@@ -80,6 +92,13 @@ const T = {
     juegos: 'Games',
     enVivo: 'Live',
     hacer: 'Make a pick',
+    misApuestas: 'My bets',
+    grupos: { categoria: 'Weight class winner', gl: 'Best IPF GL total', sq: 'Heaviest squat', bp: 'Heaviest bench press', dl: 'Heaviest deadlift' } as Record<string, string>,
+    sexos: { F: 'Women', M: 'Men' } as Record<string, string>,
+    apostarMas: 'Bet more',
+    sinApuestas: "You haven't made any pick yet.",
+    irHacer: 'Make my first pick',
+    resumenMercado: 'How the market is going',
     hola: (n: string) => `Hi, ${n}`,
     errorCarga: "We couldn't load the betting pool",
     busca: 'Search for an athlete by name',
@@ -119,7 +138,7 @@ const T = {
 
 @Component({
   selector: 'gr-porra-page',
-  imports: [LocPipe, Page, GrAlert, GrIcon, GrSkeleton, GrDigitRoll, CoinBalance, ComoFunciona, PorraNavegacion, PerfilAtleta, MercadoResumen],
+  imports: [LocPipe, Page, GrAlert, GrIcon, GrSkeleton, GrDigitRoll, CoinBalance, ComoFunciona, PorraNavegacion, PerfilAtleta, MercadoResumen, GraficasMercados, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <gr-page [title]="t().porra" [juego]="true">
@@ -143,7 +162,7 @@ const T = {
           </div>
         </div>
 
-        <!-- pestañas Hacer porra / En vivo -->
+        <!-- pestañas Hacer porra / En vivo / Mis apuestas (con sesión) -->
         <div class="flex border-b border-line-subtle" role="tablist" [attr.aria-label]="t().porra">
           @for (p of pestanas(); track p.v) {
             <button type="button" role="tab" class="-mb-px h-11 flex-1 border-b-2 text-label-s transition-colors motion-reduce:transition-none"
@@ -156,6 +175,43 @@ const T = {
           <div class="flex flex-col gap-3" aria-busy="true">@for (i of [1, 2, 3, 4]; track i) { <gr-skeleton class="h-16 rounded-md" /> }</div>
         } @else if (store.error(); as e) {
           <gr-alert tone="warning" [title]="t().errorCarga">{{ e }}</gr-alert>
+        } @else if (vista() === 'mis-apuestas') {
+          <!-- Mis apuestas: una sección por mercado apostado, todas en columna (sin pasos de categoría ni nivel) -->
+          @for (s of misSecciones(); track s.m.id) {
+            <section class="flex flex-col gap-2" [attr.aria-labelledby]="'mia-' + s.m.id">
+              <h2 [id]="'mia-' + s.m.id" class="flex flex-wrap items-baseline justify-between gap-x-3 border-b border-line-strong pb-2 text-label-m text-text-primary">
+                <span>{{ s.titulo }}</span>
+                <span class="font-mono text-[11px] tracking-[0.08em] text-text-tertiary uppercase">{{ s.nivel }} · {{ s.sexo }}</span>
+              </h2>
+              @for (o of s.mias; track o.atletaId) {
+                <div class="flex items-center gap-2 py-1">
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-label-s text-text-primary">{{ o.nombre }}</span>
+                    <span class="mt-0.5 inline-block rounded-pill border border-warning/50 px-2 py-0.5 text-[11px] leading-none text-warning">{{ t().tuPorra }} {{ monedas(o.importe) }}</span>
+                  </span>
+                  <span class="flex w-[4.75rem] shrink-0 justify-end font-mono text-[1rem] font-bold text-text-primary"><gr-digit-roll [texto]="cuotaTxt(s.m, o.opcion)" [valor]="cuotaNum(s.m, o.opcion)" /></span>
+                  @if (!cerradaM(s.m)) {
+                    <button type="button" class="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-pill border border-accent px-3 text-label-s text-accent-text hover:bg-accent-deep/30"
+                      [attr.aria-expanded]="sel()?.mercadoId === s.m.id && sel()?.atletaId === o.atletaId" (click)="elegir(s.m, o.atletaId)"><gr-icon name="plus" [size]="16" />{{ t().apostarMas }}</button>
+                  }
+                </div>
+                @if (sel()?.mercadoId === s.m.id && sel()?.atletaId === o.atletaId) {
+                  <ng-container [ngTemplateOutlet]="panelImporte" [ngTemplateOutletContext]="{ m: s.m, atletaId: o.atletaId, nombre: o.nombre }" />
+                }
+              }
+              <details class="group">
+                <summary class="min-h-11 cursor-pointer py-2 text-label-s text-text-secondary hover:text-text-primary">{{ t().resumenMercado }}</summary>
+                <gr-graficas-mercados [mercados]="[s.m]" [etiquetas]="[s.titulo]" [conBotes]="false" />
+                <gr-mercado-resumen [mercado]="s.m" [etiqueta]="s.titulo" [incrustado]="true" (perfil)="perfil.set($event)" />
+              </details>
+            </section>
+          } @empty {
+            <div class="flex flex-col items-center gap-3 py-10 text-center" role="status">
+              <p class="text-body-s text-text-tertiary">{{ t().sinApuestas }}</p>
+              <button type="button" class="min-h-11 rounded-pill border border-accent px-4 text-label-s text-accent-text" (click)="irA('hacer')">{{ t().irHacer }}</button>
+            </div>
+          }
+          <gr-perfil-atleta [opcion]="perfil()" [jornada]="misSecciones()[0]?.m?.jornadaId ?? ''" (cerrar)="perfil.set(null)" />
         } @else {
           <!-- la navegación en dos pasos; su contenido (buscador, atletas, o los resúmenes) va debajo del paso de categorías -->
           <gr-porra-navegacion [sexo]="sexo()" [grupo]="grupo()" [prueba]="prueba()" [nivelElegido]="nav().nivelElegido">
@@ -187,6 +243,60 @@ const T = {
                       <span class="flex shrink-0 justify-end font-mono text-[1rem] font-bold text-text-primary"><gr-digit-roll [texto]="cuotaTxt(m, o)" [valor]="cuotaNum(m, o)" /></span>
                       <button type="button" class="-my-2 min-h-11 px-1 text-label-s text-text-secondary hover:text-text-primary" (click)="sel.set(null)">{{ t().cambiar }}</button>
                     </p>
+                    <ng-container [ngTemplateOutlet]="cuerpoImporte" [ngTemplateOutletContext]="{ m: m, atletaId: o.atletaId, nombre: o.nombre }" />
+                  </div>
+                } @else {
+                  <div class="flex items-center gap-2 border-b border-line-subtle py-1">
+                    <button type="button" class="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-sm px-2 py-1.5 text-left pointer-fine:hover:bg-white/5 disabled:cursor-default"
+                      [disabled]="cerradaM(m)" (click)="elegir(m, o.atletaId)">
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-label-s text-text-primary">{{ o.nombre }}</span>
+                        @if (mias().get(m.id + ':' + o.atletaId); as mio) { <span class="mt-0.5 inline-block rounded-pill border border-warning/50 px-2 py-0.5 text-[11px] leading-none text-warning">{{ t().tuPorra }} {{ monedas(mio) }}</span> }
+                      </span>
+                      @if (!cerradaM(m)) { <span class="inline-flex shrink-0 items-center gap-0.5 text-label-s text-accent-text">{{ t().elegir }} <gr-icon name="chevron-right" [size]="16" /></span> }
+                    </button>
+                    <button type="button" class="flex size-11 shrink-0 items-center justify-center rounded-full text-text-tertiary hover:text-text-primary" [attr.aria-label]="t().verPerfil(o.nombre)" (click)="perfil.set(o)"><gr-icon name="info" [size]="18" /></button>
+                    <span class="flex w-[4.75rem] shrink-0 justify-end font-mono text-[1rem] font-bold text-text-primary">
+                      <gr-digit-roll [texto]="cuotaTxt(m, o)" [valor]="cuotaNum(m, o)" />
+                    </span>
+                  </div>
+                }
+              } @empty {
+                @if (q()) {
+                  <p class="py-3 text-body-s text-text-tertiary">{{ t().ninguno(q()) }}</p>
+                } @else {
+                  <p class="py-3 text-body-s text-text-tertiary">{{ t().sinAtletasMercado }}</p>
+                }
+              }
+            </section>
+          } @empty {
+            <p class="py-10 text-center text-body-s text-text-tertiary" role="status">{{ t().sinMercado(nivelTxt()) }}</p>
+          }
+          } @else {
+            <!-- En vivo: gráficas del nivel y sexo elegidos y los tres más apostados de cada mercado, con «Ver más» -->
+            @if (mercadosSel().length) {
+              <p class="flex items-center gap-1.5 font-mono text-[12px] text-text-secondary">@let pj = t().porrasEnJuego(monedas(resumen().porras), monedas(resumen().bote));{{ pj[0] }}<span class="size-2.5 rounded-full bg-warning" aria-hidden="true"></span>{{ pj[1] }}</p>
+              <gr-graficas-mercados [mercados]="mercadosSel()" [etiquetas]="etiquetasSel()" />
+              @for (m of mercadosSel(); track m.id) {
+                <gr-mercado-resumen [mercado]="m" [etiqueta]="etiquetaMercado(m)" (perfil)="perfil.set($event)" />
+              }
+            } @else {
+              <p class="py-10 text-center text-body-s text-text-tertiary" role="status">{{ t().sinMercado(nivelTxt()) }}</p>
+            }
+          }
+          <gr-perfil-atleta [opcion]="perfil()" [jornada]="mercadoActivo()?.jornadaId ?? ''" (cerrar)="perfil.set(null)" />
+          </gr-porra-navegacion>
+        }
+
+        <!-- panel de importe de «Apostar más» (Mis apuestas) -->
+        <ng-template #panelImporte let-m="m" let-atletaId="atletaId" let-nombre="nombre">
+          <div class="mb-2 flex flex-col gap-3 rounded-md border border-line-strong bg-bg-raised p-3.5 motion-safe:animate-[gr-desplegar_200ms_ease-out]">
+            <ng-container [ngTemplateOutlet]="cuerpoImporte" [ngTemplateOutletContext]="{ m: m, atletaId: atletaId, nombre: nombre }" />
+          </div>
+        </ng-template>
+
+        <!-- importe, estimación y confirmar: compartido por «Hacer porra» y «Apostar más» -->
+        <ng-template #cuerpoImporte let-m="m" let-atletaId="atletaId" let-nombre="nombre">
                     @if (exito(); as ok) {
                       <p class="flex items-center gap-2 rounded-sm bg-success/10 px-3 py-2.5 text-body-s text-success" role="status"><gr-icon name="circle-check" [size]="16" class="shrink-0" />{{ ok }}</p>
                     } @else {
@@ -218,50 +328,9 @@ const T = {
                       }
                       @if (errorPorra(); as e) { <p class="text-body-xs text-accent-text" role="alert">{{ e }}</p> }
                       <button type="button" class="flex h-12 items-center justify-center rounded-md bg-accent-grain text-label-m text-white shadow-glow-deep transition-opacity disabled:bg-bg-field disabled:text-text-muted disabled:shadow-none"
-                        [disabled]="sinSaldo() || enviando() || importe() < minimo() || cerradaM(m)" (click)="confirmar(m, o.atletaId, o.nombre)">{{ enviando() ? t().enviando : t().confirmar(monedas(importe())) }}</button>
+                        [disabled]="sinSaldo() || enviando() || importe() < minimo() || cerradaM(m)" (click)="confirmar(m, atletaId, nombre)">{{ enviando() ? t().enviando : t().confirmar(monedas(importe())) }}</button>
                     }
-                  </div>
-                } @else {
-                  <div class="flex items-center gap-2 border-b border-line-subtle py-1">
-                    <button type="button" class="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-sm px-2 py-1.5 text-left pointer-fine:hover:bg-white/5 disabled:cursor-default"
-                      [disabled]="cerradaM(m)" (click)="elegir(m, o.atletaId)">
-                      <span class="min-w-0 flex-1">
-                        <span class="block truncate text-label-s text-text-primary">{{ o.nombre }}</span>
-                        @if (mias().get(m.id + ':' + o.atletaId); as mio) { <span class="mt-0.5 inline-block rounded-pill border border-warning/50 px-2 py-0.5 text-[11px] leading-none text-warning">{{ t().tuPorra }} {{ monedas(mio) }}</span> }
-                      </span>
-                      @if (!cerradaM(m)) { <span class="inline-flex shrink-0 items-center gap-0.5 text-label-s text-accent-text">{{ t().elegir }} <gr-icon name="chevron-right" [size]="16" /></span> }
-                    </button>
-                    <button type="button" class="flex size-11 shrink-0 items-center justify-center rounded-full text-text-tertiary hover:text-text-primary" [attr.aria-label]="t().verPerfil(o.nombre)" (click)="perfil.set(o)"><gr-icon name="info" [size]="18" /></button>
-                    <span class="flex w-[4.75rem] shrink-0 justify-end font-mono text-[1rem] font-bold text-text-primary">
-                      <gr-digit-roll [texto]="cuotaTxt(m, o)" [valor]="cuotaNum(m, o)" />
-                    </span>
-                  </div>
-                }
-              } @empty {
-                @if (q()) {
-                  <p class="py-3 text-body-s text-text-tertiary">{{ t().ninguno(q()) }}</p>
-                } @else {
-                  <p class="py-3 text-body-s text-text-tertiary">{{ t().sinAtletasMercado }}</p>
-                }
-              }
-            </section>
-          } @empty {
-            <p class="py-10 text-center text-body-s text-text-tertiary" role="status">{{ t().sinMercado(nivelTxt()) }}</p>
-          }
-          } @else {
-            <!-- En vivo: los tres más apostados del mercado elegido, con «Ver más» -->
-            @if (mercadosSel().length) {
-              <p class="flex items-center gap-1.5 font-mono text-[12px] text-text-secondary">@let pj = t().porrasEnJuego(monedas(resumen().porras), monedas(resumen().bote));{{ pj[0] }}<span class="size-2.5 rounded-full bg-warning" aria-hidden="true"></span>{{ pj[1] }}</p>
-              @for (m of mercadosSel(); track m.id) {
-                <gr-mercado-resumen [mercado]="m" [etiqueta]="etiquetaMercado(m)" (perfil)="perfil.set($event)" />
-              }
-            } @else {
-              <p class="py-10 text-center text-body-s text-text-tertiary" role="status">{{ t().sinMercado(nivelTxt()) }}</p>
-            }
-          }
-          <gr-perfil-atleta [opcion]="perfil()" [jornada]="mercadoActivo()?.jornadaId ?? ''" (cerrar)="perfil.set(null)" />
-          </gr-porra-navegacion>
-        }
+        </ng-template>
 
         <p class="flex items-start gap-2 text-body-xs text-text-tertiary"><gr-icon name="lock" [size]="14" class="mt-0.5 shrink-0" />{{ t().aviso }}</p>
       </div>
@@ -283,9 +352,15 @@ export class PorraPage {
   protected readonly pestanas = computed<{ v: Vista; l: string }[]>(() => [
     { v: 'hacer', l: this.t().hacer },
     { v: 'en-vivo', l: this.t().enVivo },
+    ...(this.fan.conSesion() ? [{ v: 'mis-apuestas' as Vista, l: this.t().misApuestas }] : []),
   ]);
 
-  protected readonly vista = toSignal(this.route.queryParamMap.pipe(map((p): Vista => (p.get('vista') === 'en-vivo' ? 'en-vivo' : 'hacer'))), { initialValue: 'hacer' as Vista });
+  private readonly vistaUrl = toSignal(
+    this.route.queryParamMap.pipe(map((p): Vista => (p.get('vista') === 'en-vivo' ? 'en-vivo' : p.get('vista') === 'mis-apuestas' ? 'mis-apuestas' : 'hacer'))),
+    { initialValue: 'hacer' as Vista },
+  );
+  /** «Mis apuestas» solo con sesión; sin ella se ve «Hacer porra». */
+  protected readonly vista = computed<Vista>(() => (this.vistaUrl() === 'mis-apuestas' && !this.fan.conSesion() ? 'hacer' : this.vistaUrl()));
   /** El estado de la navegación vive en la URL: ?grupo, ?prueba y ?sexo. */
   private readonly qp = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   protected readonly nav = computed(() => filtrosPorra(this.qp()));
@@ -294,7 +369,7 @@ export class PorraPage {
   protected readonly prueba = computed(() => this.nav().prueba);
   protected readonly nivelTxt = computed(() => PRUEBA_TXT[this.prueba()]);
   /** «Saldo AEP-2»: el saldo es el de la jornada del nivel elegido. */
-  protected readonly etiquetaSaldo = computed(() => saldoNivelTxt(this.prueba(), this.i18n.lang()));
+  protected readonly etiquetaSaldo = computed(() => saldoNivelTxt(this.pruebaSaldo(), this.i18n.lang()));
 
   protected readonly q = signal(this.route.snapshot.queryParamMap.get('q') ?? '');
   protected readonly sel = signal<{ mercadoId: string; atletaId: string } | null>(null);
@@ -306,7 +381,13 @@ export class PorraPage {
   /** El atleta cuyo perfil rápido (gr-sheet) está abierto. */
   protected readonly perfil = signal<OpcionMercado | null>(null);
 
-  protected readonly saldo = computed(() => this.store.saldoDe(this.prueba()));
+  /** El nivel del saldo: el del mercado elegido (en «Mis apuestas» puede ser otro que el de la URL). */
+  private readonly pruebaSaldo = computed(() => {
+    const s = this.sel();
+    const p = s ? this.store.mercados().find((x) => x.id === s.mercadoId)?.prueba : undefined;
+    return p === 'aep2' || p === 'aep3' ? p : this.prueba();
+  });
+  protected readonly saldo = computed(() => this.store.saldoDe(this.pruebaSaldo()));
   protected readonly minimo = computed(() => this.estado.porraMin());
   protected readonly maximo = computed(() => Math.max(this.minimo(), this.estado.porraMax()));
   protected readonly sinSaldo = computed(() => this.fan.conSesion() && this.importe() > this.saldo());
@@ -333,6 +414,34 @@ export class PorraPage {
     return m.opciones.filter((o) => !q || norm(o.nombre).includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   }
   protected readonly mias = computed(() => misPorras(this.store.apuestas()));
+  protected readonly etiquetasSel = computed(() => this.mercadosSel().map((m) => this.etiquetaMercado(m)));
+  /**
+   * «Mis apuestas»: un bloque por mercado en el que he apostado (sin las devueltas), ordenado por grupo, nivel, sexo y
+   * peso. Título «Ganador categoría de peso −67 kg» con nivel y sexo en la misma línea.
+   */
+  protected readonly misSecciones = computed(() => {
+    const mias = this.mias();
+    const d = this.t();
+    const porMercado = new Map<string, { atletaId: string; importe: number }[]>();
+    for (const [k, importe] of mias) {
+      const [mid, atletaId] = k.split(':');
+      porMercado.set(mid, [...(porMercado.get(mid) ?? []), { atletaId, importe }]);
+    }
+    return this.store
+      .mercados()
+      .filter((m) => porMercado.has(m.id))
+      .sort((a, b) => (ORDEN_GRUPO[grupoDeMercado(a)] ?? 9) - (ORDEN_GRUPO[grupoDeMercado(b)] ?? 9) || (a.prueba ?? '').localeCompare(b.prueba ?? '') || a.sexo.localeCompare(b.sexo) || pesoCategoria(a.categoria) - pesoCategoria(b.categoria))
+      .map((m) => ({
+        m,
+        titulo: d.grupos[grupoDeMercado(m)] + (m.tipo === 'categoria' ? ' ' + kg(m.categoria) : ''),
+        nivel: m.prueba === 'aep2' || m.prueba === 'aep3' ? PRUEBA_TXT[m.prueba] : '',
+        sexo: d.sexos[m.sexo],
+        mias: (porMercado.get(m.id) ?? []).map((x) => {
+          const opcion = m.opciones.find((o) => o.atletaId === x.atletaId) ?? { atletaId: x.atletaId, nombre: this.store.apuestas().find((a) => a.atletaId === x.atletaId)?.atleta ?? '', apostado: 0 };
+          return { ...x, nombre: opcion.nombre, opcion };
+        }),
+      }));
+  });
   protected readonly resumen = computed(() => {
     const ms = this.mercadosSel();
     return { porras: ms.reduce((s, m) => s + m.apuestas, 0), bote: ms.reduce((s, m) => s + m.bote, 0) };
@@ -392,7 +501,8 @@ export class PorraPage {
   }
 
   protected irA(v: Vista): void {
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { vista: v === 'en-vivo' ? 'en-vivo' : null }, queryParamsHandling: 'merge', replaceUrl: true });
+    this.sel.set(null);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { vista: v === 'hacer' ? null : v }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   /** «Masculino · −83 kg» en las categorías de peso; el título en los demás. */

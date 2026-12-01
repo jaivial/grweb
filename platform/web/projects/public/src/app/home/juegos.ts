@@ -15,9 +15,10 @@ const T = {
     porraInfoAria: 'Más información sobre la porra',
     porraInfo: 'Las cuotas se mueven en vivo con cada intento: acierta y escala en la clasificación de la jornada. Juego sin dinero real: las monedas no se compran ni se canjean.',
     jugar: 'Jugar a la Porra', comoSeJuega: 'Cómo se juega', porraCuenta: 'Para jugar necesitas cuenta de fan o de atleta · consultar es libre',
-    bote: 'Bote de la jornada', monedas: 'monedas', participantes: (n: string, cerrada: boolean) => n + ' participantes' + (cerrada ? ' · apuestas cerradas' : ''),
+    bote: 'Bote total', monedas: 'monedas', participantes: (n: string, cerrada: boolean) => n + ' participantes' + (cerrada ? ' · apuestas cerradas' : ''),
     cierranEn: (h: string, m: string) => 'Las apuestas cierran en ' + h + ' horas y ' + m + ' minutos', cierre: 'Cierre de apuestas', jornada: 'Jornada', pronto: 'Próximamente',
-    enVivo: 'en vivo', topAtletas: 'Atletas con más monedas apostadas', sinApuestas: 'Aún no hay apuestas en esta jornada. ¡Apuesta por tu favorito!',
+    enVivo: 'en vivo', topAtletas: 'Atletas con más monedas apostadas', sinApuestas: 'Aún no hay apuestas. ¡Apuesta por tu favorito!',
+    topCategoria: 'ganador categoría', topGl: 'IPF GL',
     cerradas: 'Apuestas cerradas · mira la clasificación', abren: 'Las apuestas abren el día de la competición',
     estados: { en_juego: 'En juego ahora', abierta: 'Abierta · apuesta antes de cada flight', cerrada: 'Cerrada · mira la clasificación' } as Record<string, string>,
     fantasySr: 'J2 · Juegos · Fantasy',
@@ -29,9 +30,10 @@ const T = {
     porraInfoAria: 'More information about the pool',
     porraInfo: "The odds move live with every attempt: guess right and climb the day's standings. No real money: coins cannot be bought or cashed in.",
     jugar: 'Play the Pool', comoSeJuega: 'How to play', porraCuenta: 'To play you need a fan or athlete account · browsing is free',
-    bote: "Day's pot", monedas: 'coins', participantes: (n: string, cerrada: boolean) => n + ' players' + (cerrada ? ' · bets closed' : ''),
+    bote: 'Total pot', monedas: 'coins', participantes: (n: string, cerrada: boolean) => n + ' players' + (cerrada ? ' · bets closed' : ''),
     cierranEn: (h: string, m: string) => 'Bets close in ' + h + ' hours and ' + m + ' minutes', cierre: 'Bets close', jornada: 'Day', pronto: 'Coming soon',
-    enVivo: 'live', topAtletas: 'Athletes with the most coins bet on them', sinApuestas: 'No bets on this day yet. Back your favourite!',
+    enVivo: 'live', topAtletas: 'Athletes with the most coins bet on them', sinApuestas: 'No bets yet. Back your favourite!',
+    topCategoria: 'class winner', topGl: 'IPF GL',
     cerradas: 'Bets closed · see the standings', abren: 'Bets open on competition day',
     estados: { en_juego: 'In play now', abierta: 'Open · bet before each flight', cerrada: 'Closed · see the standings' },
     fantasySr: 'J2 · Games · Fantasy',
@@ -45,12 +47,19 @@ export interface ResumenPorra {
   jornada: { id: string; nombre: string; dia: string; estado: string } | null;
   bote: number;
   participantes: number;
+  /** Pot and players of every jornada together (the home card). */
+  boteTotal?: number;
+  participantesTotal?: number;
   mercadosAbiertos: number;
   /** Close of the bets of the jornada (backoffice «hora de cierre»); null without it. */
   cierreAt: string | null;
   destacado: { mercadoId: string; titulo: string; sexo: 'F' | 'M'; categoria?: string; bote: number; opciones: { atletaId: string; nombre: string; cuota?: number }[] } | null;
   /** The 3 athletes with the most coins bet on them in the jornada. */
   top3: { puesto: number; atletaId: string; nombre: string; apostado: number }[];
+  /** The 3 most backed athletes to win their weight class, all the days together. */
+  topCategoria?: { puesto: number; atletaId: string; nombre: string; apostado: number }[];
+  /** The 3 most backed athletes for the best IPF GL, all the days together. */
+  topGl?: { puesto: number; atletaId: string; nombre: string; apostado: number }[];
 }
 
 /** GET /api/competiciones/{slug}/juegos/fantasy/resumen. */
@@ -61,7 +70,7 @@ export interface ResumenFantasy {
   /** Leader of the jornada and their average score per jornada (Figma «mejor nota»). */
   mejorNota: { alias: string; notaMedia: number } | null;
   top3: { puesto: number; alias: string; nota: number }[];
-  alineacionDestacada: { alias: string; nota: number; atletas: { atletaId: string; nombre: string; categoria: string; nota: Nota; compitiendo: boolean }[] } | null;
+  alineacionDestacada: { alias: string; nota: number; atletas: { atletaId: string; nombre: string; fotoUrl?: string; categoria: string; nota: Nota; compitiendo: boolean }[] } | null;
 }
 
 /** «sáb 21 nov». */
@@ -112,42 +121,31 @@ const MEDALLA = [
 
       <div class="grid gap-4 md:grid-cols-3 md:gap-6" aria-live="polite">
         <div [class]="card + ' flex min-w-0 flex-col items-center justify-center gap-2.5 p-6 text-center'">
-          <span [class]="etiqueta">{{ t().bote }}{{ r?.jornada ? ' · ' + r!.jornada!.nombre : '' }}</span>
-          <span class="flex min-w-0 flex-wrap items-baseline justify-center gap-x-2"><span class="min-w-0 font-display text-[clamp(32px,10vw,48px)] leading-[1.25] tracking-[0.04em]">{{ monedas(r?.bote ?? 0) }}</span><span class="text-[14px] font-medium text-text-tertiary">{{ t().monedas }}</span></span>
-          <span class="h-1.5 w-full overflow-hidden rounded-pill bg-white/8"><span class="block h-full rounded-pill bg-[linear-gradient(90deg,#c42b3e,#e6606b)]" [style.width.%]="r?.bote ? 100 : 0"></span></span>
-          <span class="text-[13px] text-[#d1d5db]">{{ t().participantes(num(r?.participantes ?? 0), cerrada()) }}</span>
-        </div>
-        @if (cuenta(); as t) {
-          <!-- Figma «Cierre de apuestas»: h · min · s until the close set in the backoffice -->
-          <div [class]="card + ' flex min-w-0 flex-col items-center justify-center gap-2.5 px-6 py-5 text-center'" role="timer" [attr.aria-label]="tr().cierranEn(t.h, t.m)">
-            <span class="max-w-full truncate font-mono text-[11px] leading-[15px] font-medium tracking-[0.08em] text-text-tertiary uppercase">{{ tr().cierre }}{{ r?.jornada ? ' · ' + r!.jornada!.nombre : '' }}</span>
-            <span class="flex items-start justify-center gap-3 font-mono font-medium text-text-primary" aria-hidden="true">
-              @for (p of [{ v: t.h, l: 'h' }, { v: t.m, l: 'min' }, { v: t.s, l: 's' }]; track p.l; let last = $last) {
-                <span class="flex flex-col items-center gap-1"><span class="text-[32px] leading-[44px] tabular-nums">{{ p.v }}</span><span class="text-[11px] text-text-tertiary">{{ p.l }}</span></span>
-                @if (!last) { <span class="text-[22px] leading-[44px] text-text-muted">:</span> }
-              }
-            </span>
-          </div>
-        } @else {
-          <div [class]="card + ' flex min-w-0 flex-col items-center justify-center gap-2.5 px-6 py-5 text-center'">
-            <span class="max-w-full truncate font-mono text-[11px] leading-[15px] font-medium tracking-[0.08em] text-text-tertiary uppercase">{{ t().jornada }}{{ r?.jornada ? ' · ' + r!.jornada!.nombre : '' }}</span>
-            <span class="font-mono text-[28px] leading-[44px] font-medium text-text-primary">{{ r?.jornada ? dia(r!.jornada!.dia) : t().pronto }}</span>
-            <span class="text-[13px] text-text-tertiary">{{ estado() }}</span>
-          </div>
-        }
-        <div [class]="card + ' flex min-w-0 flex-col items-center gap-2 p-5 text-center'">
-          <span class="flex items-center gap-2 font-display text-[24px] leading-[1.25] tracking-[0.04em]"><span class="size-2 rounded-full bg-accent shadow-[0_0_8px_#c42b3e]" aria-hidden="true"></span>Top 3 <span class="bg-accent-grain bg-clip-text text-transparent">{{ t().enVivo }}</span></span>
-          <span class="pb-1 text-[13px] text-text-tertiary">{{ t().topAtletas }}</span>
-          @for (f of r?.top3 ?? []; track f.atletaId; let i = $index) {
-            <span class="flex w-full max-w-[320px] min-w-0 items-center gap-3 rounded-xl px-3 py-2.5" [class]="medalla[i].fila">
-              <span class="flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-[13px] font-medium text-bg-base" [class]="medalla[i].disco">{{ f.puesto }}</span>
-              <span class="line-clamp-2 min-w-0 flex-1 text-left text-[15px] leading-5 font-semibold" [title]="f.nombre">{{ f.nombre }}</span>
-              <span class="shrink-0 font-mono text-[15px] font-medium" [class]="medalla[i].saldo">{{ monedas(f.apostado) }}</span>
-            </span>
-          } @empty {
-            <span class="py-3 text-body-s text-text-tertiary">{{ t().sinApuestas }}</span>
+          <span [class]="etiqueta">{{ t().bote }}</span>
+          <span class="flex min-w-0 flex-wrap items-baseline justify-center gap-x-2"><span class="min-w-0 font-display text-[clamp(32px,10vw,48px)] leading-[1.25] tracking-[0.04em]">{{ monedas(r?.boteTotal ?? r?.bote ?? 0) }}</span><span class="text-[14px] font-medium text-text-tertiary">{{ t().monedas }}</span></span>
+          <span class="h-1.5 w-full overflow-hidden rounded-pill bg-white/8"><span class="block h-full rounded-pill bg-[linear-gradient(90deg,#c42b3e,#e6606b)]" [style.width.%]="(r?.boteTotal ?? r?.bote) ? 100 : 0"></span></span>
+          <span class="text-[13px] text-[#d1d5db]">{{ t().participantes(num(r?.participantesTotal ?? r?.participantes ?? 0), cerrada()) }}</span>
+          @if (cuenta(); as c) {
+            <!-- Figma «Cierre de apuestas»: h · min · s until the close set in the backoffice -->
+            <span class="font-mono text-[13px] text-text-secondary tabular-nums" role="timer" [attr.aria-label]="tr().cierranEn(c.h, c.m)">{{ tr().cierre }} · {{ c.h }}:{{ c.m }}:{{ c.s }}</span>
           }
         </div>
+        <!-- los más apostados de todas las jornadas juntas (valores absolutos): ganador de categoría y mejor IPF GL -->
+        @for (b of tops(); track b.titulo) {
+          <div [class]="card + ' flex min-w-0 flex-col items-center gap-2 p-5 text-center'">
+            <span class="flex items-center gap-2 font-display text-[22px] leading-[1.25] tracking-[0.04em]"><span class="size-2 rounded-full bg-accent shadow-[0_0_8px_#c42b3e]" aria-hidden="true"></span>Top 3 <span class="bg-accent-grain bg-clip-text text-transparent">{{ b.titulo }}</span></span>
+            <span class="pb-1 text-[13px] text-text-tertiary">{{ t().topAtletas }}</span>
+            @for (f of b.filas; track f.atletaId; let i = $index) {
+              <span class="flex w-full max-w-[320px] min-w-0 items-center gap-3 rounded-xl px-3 py-2.5" [class]="medalla[i].fila">
+                <span class="flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-[13px] font-medium text-bg-base" [class]="medalla[i].disco">{{ f.puesto }}</span>
+                <span class="line-clamp-2 min-w-0 flex-1 text-left text-[15px] leading-5 font-semibold" [title]="f.nombre">{{ f.nombre }}</span>
+                <span class="shrink-0 font-mono text-[15px] font-medium" [class]="medalla[i].saldo">{{ monedas(f.apostado) }}</span>
+              </span>
+            } @empty {
+              <span class="py-3 text-body-s text-text-tertiary">{{ t().sinApuestas }}</span>
+            }
+          </div>
+        }
       </div>
 
     </div>
@@ -162,6 +160,11 @@ export class SecPorra {
   /** «i» next to the pitch: the rest of the rules (live odds, no real money). */
   protected readonly info = signal(false);
   private readonly ahora = signal(Date.now());
+  /** The two home tops (Figma «Top 3 en vivo»): weight class winner and IPF GL. */
+  protected readonly tops = computed(() => [
+    { titulo: this.t().topCategoria, filas: this.resumen()?.topCategoria ?? [] },
+    { titulo: this.t().topGl, filas: this.resumen()?.topGl ?? [] },
+  ]);
   constructor() {
     const destroy = inject(DestroyRef);
     const browser = isPlatformBrowser(inject(PLATFORM_ID));
@@ -193,8 +196,6 @@ export class SecPorra {
   protected readonly num = (n: number) => num(n, this.i18n.lang() === 'en' ? ',' : '.');
   protected readonly ini = iniciales;
   protected readonly cuota = cuotaTxt;
-  protected readonly dia = (d: string) => diaCorto(d, this.i18n.locale());
-  protected readonly estado = computed(() => this.cerrada() ? this.t().cerradas : (this.t().estados as Record<string, string>)[this.resumen()?.jornada?.estado ?? ''] ?? this.t().abren);
 }
 
 /**
@@ -233,7 +234,7 @@ export class SecFantasy {
   protected readonly ancho = ANCHO;
   protected readonly titulares = computed<AtletaPista[]>(() =>
     (this.resumen()?.alineacionDestacada?.atletas ?? []).map((a) => ({
-      atletaId: a.atletaId, nombre: a.nombre, sexo: a.categoria.startsWith('M') ? 'M' : 'F', categoria: a.categoria, clausula: 0, titular: true, protegido: false, libre: false, esMio: false, sesionEnCurso: a.compitiendo, nota: a.nota,
+      atletaId: a.atletaId, nombre: a.nombre, fotoUrl: a.fotoUrl, sexo: a.categoria.startsWith('M') ? 'M' : 'F', categoria: a.categoria, clausula: 0, titular: true, protegido: false, libre: false, esMio: false, sesionEnCurso: a.compitiendo, nota: a.nota,
     }) as AtletaMercado),
   );
 
