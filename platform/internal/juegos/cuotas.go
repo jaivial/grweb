@@ -26,10 +26,12 @@ const (
 	CuotaMinima = 1.01
 	// semillaPorAtleta: virtual coins per athlete of the market. The bigger, the slower real bets move the odds.
 	semillaPorAtleta = 1000
+	// CuotaMaxima: the highest odds (a long shot without data never shows ×200).
+	CuotaMaxima = 50.0
 	// pesoUniforme: share of the prior that is equal for everybody (the profile is a guess, not a certainty).
-	pesoUniforme = 0.2
-	// temperatura: a 5 % better mark than the average multiplies the chance by e.
-	temperatura = 0.05
+	pesoUniforme = 0.35
+	// temperatura: a 10 % better mark than the average multiplies the chance by e.
+	temperatura = 0.10
 )
 
 // perfilAtleta is what the odds read of an athlete: declared best lifts and weigh-in (athletes service).
@@ -205,12 +207,12 @@ func semillasDe(opciones []uuid.UUID, prob map[uuid.UUID]float64) map[string]int
 	return out
 }
 
-// cuotaDe: (pot + every seed) / (stake on the athlete + his seed), never below CuotaMinima, 2 decimals.
+// cuotaDe: (pot + every seed) / (stake on the athlete + his seed), between CuotaMinima and CuotaMaxima, 2 decimals.
 func cuotaDe(bote, semillas, apostado, semilla int64) float64 {
 	den := apostado + semilla
 	c := CuotaMinima
 	if den > 0 {
-		c = math.Max(CuotaMinima, float64(bote+semillas)/float64(den))
+		c = math.Min(CuotaMaxima, math.Max(CuotaMinima, float64(bote+semillas)/float64(den)))
 	}
 	return math.Round(c*100) / 100
 }

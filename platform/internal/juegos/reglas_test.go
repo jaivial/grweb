@@ -124,7 +124,7 @@ func TestCuotasDePartida(t *testing.T) {
 	}
 	// without data, equal odds and never below 1,01
 	u := semillasDe(ops, probabilidades(ops, nil))
-	if u[A.String()] != u[C.String()] || cuotaDe(0, 0, 0, 0) != CuotaMinima {
+	if u[A.String()] != u[C.String()] || cuotaDe(0, 0, 0, 0) != CuotaMinima || cuotaDe(0, 100000, 0, 1) != CuotaMaxima {
 		t.Fatalf("sin datos: %+v", u)
 	}
 	// GL with bodyweight
