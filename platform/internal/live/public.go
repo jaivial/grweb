@@ -31,6 +31,8 @@ type EnPlataforma struct {
 	Votos      string     `json:"votos,omitempty"`
 	Resultado  string     `json:"resultado,omitempty"`
 	JuzgadoAt  *time.Time `json:"juzgadoAt,omitempty"`
+	// NoRegistrado: a lifter of the OpenLifter desk without an athlete in GR Cup (name as on the desk, no profile).
+	NoRegistrado bool `json:"noRegistrado,omitempty"`
 }
 
 // Directo is the public live snapshot (/en-directo, the arena screen).
@@ -82,6 +84,16 @@ func enPlataforma(a *atleta, mov string, n int, peso float64) *EnPlataforma {
 		x.Slug = a.Slug
 	}
 	return x
+}
+
+// desdeMesa is an entry of the OpenLifter desk's order on the public live.
+func desdeMesa(p *plan, x *TurnoAtletaOL) *EnPlataforma {
+	if x.AtletaID != nil {
+		if a := p.Atletas[*x.AtletaID]; a != nil {
+			return enPlataforma(a, x.Movimiento, x.Numero, x.Peso)
+		}
+	}
+	return &EnPlataforma{Nombre: x.Nombre, Sexo: x.Sexo, Categoria: x.Categoria, Movimiento: x.Movimiento, Numero: x.Numero, Peso: x.Peso, NoRegistrado: true}
 }
 
 func (s *Svc) directoPublico(ctx context.Context, c compref.Comp) (*Directo, error) {
@@ -154,6 +166,20 @@ func (s *Svc) directoPublico(ctx context.Context, c compref.Comp) (*Directo, err
 						break
 					}
 					d.Siguientes = append(d.Siguientes, *enPlataforma(x.Atleta, e.Movimiento, x.Numero, x.Peso))
+				}
+			}
+			// The OpenLifter desk runs this sesion and lift: its order wins, lifters without a GR Cup profile included.
+			if tm := s.leerTurno(ctx, c.ID, f.ID, e.Movimiento); tm != nil && e.Fase == "en_directo" {
+				d.Actual, d.Siguientes = nil, []EnPlataforma{}
+				if tm.Actual != nil {
+					d.Actual = desdeMesa(p, tm.Actual)
+					d.Ronda = tm.Actual.Numero
+				}
+				for i := range tm.Siguientes {
+					if len(d.Siguientes) == 3 {
+						break
+					}
+					d.Siguientes = append(d.Siguientes, *desdeMesa(p, &tm.Siguientes[i]))
 				}
 			}
 			// last judged attempt of this sesion (lights on the screen)

@@ -156,6 +156,9 @@ func (s *Svc) mercadosVista(ctx context.Context, cid uuid.UUID, j *jornada) ([]m
 		semTotal := sumaSemillas(m.Opciones, sem)
 		for _, a := range m.Opciones {
 			k := botesKey{m.ID, a}
+			if nombres[a] == "" && apostado[k] == 0 {
+				continue // an athlete deleted after the market was generated, without bets: nothing to show
+			}
 			op := opcionVista{AtletaID: a, Nombre: nombres[a], Categoria: categorias[a], Apostado: apostado[k], Semilla: sem[a.String()]}
 			if f := fichas[a]; f != nil {
 				op.Slug, op.FotoURL = f.Slug, f.FotoURL

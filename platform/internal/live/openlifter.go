@@ -2,8 +2,10 @@ package live
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -48,7 +50,72 @@ type SyncOL struct {
 		Atletas    []uuid.UUID `json:"atletas" maxItems:"100" doc:"Atletas del grupo que la mesa tiene en pantalla: el sesion en directo es el suyo"`
 		Movimiento string      `json:"movimiento" enum:"sq,bp,dl"`
 	} `json:"estado,omitempty" doc:"Grupo y movimiento que la mesa tiene en pantalla (solo cuando ya ha juzgado algún intento de ese grupo)"`
+	Turno   *TurnoOL   `json:"turno,omitempty" doc:"Orden de la mesa: quién está en la barra y quién sigue, también sin perfil en GR Cup"`
 	Atletas []AtletaOL `json:"atletas" maxItems:"500"`
+}
+
+// TurnoAtletaOL is an entry of the desk's order. Without AtletaID the lifter has no athlete in GR Cup: the live shows
+// the turn with the name on the desk, flagged «no registrado», instead of skipping it.
+type TurnoAtletaOL struct {
+	AtletaID   *uuid.UUID `json:"atletaId,omitempty"`
+	Nombre     string     `json:"nombre" maxLength:"200"`
+	Sexo       string     `json:"sexo" maxLength:"2"`
+	Categoria  string     `json:"categoria" maxLength:"10"`
+	Movimiento string     `json:"movimiento" enum:"sq,bp,dl"`
+	Numero     int        `json:"numero" minimum:"1" maximum:"3"`
+	Peso       float64    `json:"peso" minimum:"0" maximum:"600"`
+}
+
+// TurnoOL is the desk's lifting order.
+type TurnoOL struct {
+	Actual     *TurnoAtletaOL  `json:"actual,omitempty"`
+	Siguientes []TurnoAtletaOL `json:"siguientes" maxItems:"10"`
+}
+
+// turnoMesa is the desk's order kept for the public live (Redis, 12 h): valid while the live shows that sesion and lift.
+type turnoMesa struct {
+	Sesion     uuid.UUID `json:"sesion"`
+	Movimiento string    `json:"movimiento"`
+	Turno      TurnoOL   `json:"turno"`
+}
+
+func (s *Svc) turnoKey(cid uuid.UUID) string { return s.a.Keys.Of("live", "turno-mesa", cid.String()) }
+
+// guardarTurno keeps the desk's order and, when it changed, bumps the live version and emits directo.turno so
+// /en-directo and the arena screen refetch.
+func (s *Svc) guardarTurno(ctx context.Context, cid uuid.UUID, t *TurnoOL) {
+	e, err := s.estadoLeer(ctx, cid)
+	if err != nil || e.Fase != "en_directo" || e.SesionID == nil {
+		return
+	}
+	v, err := json.Marshal(turnoMesa{Sesion: *e.SesionID, Movimiento: e.Movimiento, Turno: *t})
+	if err != nil {
+		return
+	}
+	if old, _ := s.a.Redis.Get(ctx, s.turnoKey(cid)).Result(); old == string(v) {
+		return
+	}
+	if err := s.a.Redis.Set(ctx, s.turnoKey(cid), v, 12*time.Hour).Err(); err != nil {
+		s.a.Log.Warn("directo.turno_mesa", "err", err)
+		return
+	}
+	s.bump(ctx, cid)
+	_ = db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+		return evento(ctx, tx, cid, "directo.turno", map[string]any{"movimiento": e.Movimiento})
+	})
+}
+
+// leerTurno is the desk's order when it belongs to the sesion and lift the live shows.
+func (s *Svc) leerTurno(ctx context.Context, cid, sesion uuid.UUID, mov string) *TurnoOL {
+	v, err := s.a.Redis.Get(ctx, s.turnoKey(cid)).Bytes()
+	if err != nil {
+		return nil
+	}
+	var t turnoMesa
+	if json.Unmarshal(v, &t) != nil || t.Sesion != sesion || t.Movimiento != mov {
+		return nil
+	}
+	return &t.Turno
 }
 
 // AvisoOL is something that could not be applied.
@@ -172,6 +239,9 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 	}
 	if b.Estado != nil && f == nil {
 		res.Avisos = append(res.Avisos, AvisoOL{Mensaje: "Ningún atleta del grupo en pantalla está en los horarios publicados: el directo no cambia de sesión."})
+	}
+	if b.Turno != nil {
+		s.guardarTurno(ctx, cid, b.Turno)
 	}
 	if res.Intentos+res.Veredictos+res.Correcciones > 0 || res.Estado {
 		s.bump(ctx, cid)

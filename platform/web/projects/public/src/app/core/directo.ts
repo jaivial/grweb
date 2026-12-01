@@ -9,6 +9,8 @@ export type Mov = 'sq' | 'bp' | 'dl';
 export interface EnPlataforma {
   nombre: string; slug?: string; club?: string; sexo: 'F' | 'M'; categoria: string; division?: string; movimiento: Mov; numero: number; peso: number;
   votos?: string; resultado?: 'valido' | 'nulo' | 'renuncia'; juzgadoAt?: string;
+  /** Lifter of the OpenLifter desk without an athlete in GR Cup (name as on the desk, no profile). */
+  noRegistrado?: boolean;
 }
 export interface Celda { peso: number; resultado: 'pendiente' | 'valido' | 'nulo' | 'renuncia'; votos?: string }
 export interface Fila {
