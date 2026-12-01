@@ -337,14 +337,15 @@ export class PorraPage {
     const ms = this.mercadosSel();
     return { porras: ms.reduce((s, m) => s + m.apuestas, 0), bote: ms.reduce((s, m) => s + m.bote, 0) };
   });
-  /** Lo que se cobraría si acierta el atleta elegido con el importe del boleto (parimutuel, la apuesta propia entra en el bote). */
+  /** Lo que se cobraría si acierta el atleta elegido: la cuota con el importe ya dentro, (bote + semillas) / (apostado + semilla), mínimo 1,01. */
   protected readonly retorno = computed(() => {
     const s = this.sel();
     const imp = this.importe();
     const m = s ? this.store.mercados().find((x) => x.id === s.mercadoId) : undefined;
     const o = m?.opciones.find((x) => x.atletaId === s?.atletaId);
     if (!m || !o || imp <= 0) return 0;
-    return Math.floor((imp * (m.bote + imp)) / (o.apostado + imp));
+    const c = Math.max(1.01, (m.bote + (m.semillas ?? 0) + imp) / (o.apostado + (o.semilla ?? 0) + imp));
+    return Math.max(imp + 1, Math.floor(imp * c));
   });
 
   constructor() {

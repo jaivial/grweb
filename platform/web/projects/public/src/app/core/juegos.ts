@@ -74,6 +74,8 @@ export interface OpcionMercado {
   nombre: string;
   apostado: number;
   cuota?: number;
+  /** Apuesta virtual del punto de partida (clasificación por el perfil del atleta). */
+  semilla?: number;
   slug?: string;
   fotoUrl?: string;
   categoria?: string;
@@ -85,7 +87,8 @@ export interface CambioMercado {
   id: string;
   estado: EstadoMercado;
   bote?: number;
-  opciones?: { atletaId: string; apostado: number; cuota?: number }[];
+  semillas?: number;
+  opciones?: { atletaId: string; apostado: number; cuota?: number; semilla?: number }[];
 }
 
 /** Un mercado de porra con su bote y sus cuotas. */
@@ -103,6 +106,8 @@ export interface Mercado {
   estado: EstadoMercado;
   opciones: OpcionMercado[];
   bote: number;
+  /** Suma de las semillas: la cuota es (bote + semillas) / (apostado + semilla), mínimo 1,01. */
+  semillas?: number;
   apuestas: number;
   ganador?: string[];
   /** El bote volvió a las apuestas (nadie acertó al ganador o el staff anuló el mercado): cada apuesta recupera su importe. */
@@ -1288,11 +1293,11 @@ export function aplicarCambioMercado(lista: Mercado[], c: CambioMercado): Mercad
   const opciones = c.opciones
     ? m.opciones.map((o) => {
         const n = c.opciones!.find((x) => x.atletaId === o.atletaId);
-        return n ? { ...o, apostado: n.apostado, cuota: n.cuota } : o;
+        return n ? { ...o, apostado: n.apostado, cuota: n.cuota, semilla: n.semilla ?? o.semilla } : o;
       })
     : m.opciones;
   const copia = [...lista];
-  copia[i] = { ...m, estado: c.estado, bote: c.bote ?? m.bote, opciones, apuestas: c.bote !== undefined && c.bote !== m.bote ? m.apuestas + 1 : m.apuestas };
+  copia[i] = { ...m, estado: c.estado, bote: c.bote ?? m.bote, semillas: c.semillas ?? m.semillas, opciones, apuestas: c.bote !== undefined && c.bote !== m.bote ? m.apuestas + 1 : m.apuestas };
   return copia;
 }
 
