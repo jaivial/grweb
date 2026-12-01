@@ -180,6 +180,11 @@ func (s *Svc) enviarPruebaWA(ctx context.Context, cid uuid.UUID, c waCfg, numero
 	var ew *errWA
 	if err == nil || (errors.As(err, &ew) && !ew.pausa() && ew.codigo != 0) {
 		s.anotar(ctx, rem, numero, true)
+		if err == nil {
+			s.a.Redis.Del(ctx,
+				s.a.Keys.Of("messaging", "canal-caido", cid.String(), "whatsapp"),
+				s.a.Keys.Of("messaging", "canal-pausas", cid.String(), "whatsapp"))
+		}
 	}
 	return id, err
 }

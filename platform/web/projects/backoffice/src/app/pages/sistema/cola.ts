@@ -46,7 +46,7 @@ const dos = (n: number) => String(n).padStart(2, '0');
         @else if (pagina(); as p) {
           @if (p.pausa; as pz) {
             <gr-alert tone="warning" icon="triangle-alert" [title]="(canal() === 'whatsapp' ? 'WhatsApp' : 'Email') + ' en pausa · siguiente intento a las ' + horaDe(pz.hasta)">
-              {{ pz.motivo }} Mientras tanto no sale nada por este canal y los mensajes no gastan intentos.
+              {{ pz.motivo }} Mientras tanto no sale nada por este canal y los mensajes no gastan intentos. Al reanudar, el canal envía a su ritmo: los mensajes no salen todos a la vez.
             </gr-alert>
           }
           <div class="overflow-x-auto rounded-lg border border-line-subtle bg-bg-card">
@@ -70,7 +70,7 @@ const dos = (n: number) => String(n).padStart(2, '0');
                       @if (filtro() === 'pendientes') {
                         @if (p.pausa && m.estado !== 'enviando') {
                           <span class="text-label-m text-warning">En pausa</span>
-                          <span class="block text-body-xs text-text-tertiary">reintento a las {{ horaDe(p.pausa.hasta) }}</span>
+                          <span class="block text-body-xs text-text-tertiary">turno hacia las {{ horaDe(salida(m) || p.pausa.hasta) }}</span>
                         } @else {
                           <span class="font-mono text-mono-m tabular-nums" [class.text-accent-text]="enSegundos(m) <= 60">{{ cuentaAtras(m) }}</span>
                           @if (salida(m); as s) { <span class="block text-body-xs text-text-tertiary">hacia las {{ horaDe(s) }}</span> }

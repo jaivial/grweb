@@ -257,7 +257,10 @@ func (s *Svc) enviarLote(ctx context.Context, c envioCamp, canal string, porMin 
 		if err == nil || (ew != nil && ew.codigo != 0) || ee != nil {
 			s.anotar(ctx, remitente, p.destino, canal == "whatsapp")
 			if canal == "whatsapp" {
-				s.a.Redis.Del(ctx, s.a.Keys.Of("messaging", "canal-pausas", c.cid.String(), "whatsapp")) // the number answered (worker.go)
+				// The number answered: release the pause and the streak (worker.go).
+				s.a.Redis.Del(ctx,
+					s.a.Keys.Of("messaging", "canal-pausas", c.cid.String(), "whatsapp"),
+					s.a.Keys.Of("messaging", "canal-caido", c.cid.String(), "whatsapp"))
 			}
 		}
 		s.resultado(ctx, c, canal, p, id, err, wa.Modo == "simulado")

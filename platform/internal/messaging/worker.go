@@ -14,7 +14,11 @@ import (
 	"github.com/jaivial/grweb/platform/pkg/events"
 )
 
-const maxIntentos = 5
+const (
+	maxIntentos  = 5
+	pausaCanalWA = "WhatsApp en pausa: "
+	pausaEmail   = "Email en pausa: "
+)
 
 type pendiente struct {
 	id       uuid.UUID
@@ -130,6 +134,39 @@ func (s *Svc) devolver(ctx context.Context, p pendiente, en time.Duration, detal
 	}
 }
 
+// reprogramarPausados reparte los mensajes que esperaban una pausa de canal, para que no despierten todos en el
+// mismo segundo cuando el canal vuelve. El turno real (ritmo.go) sigue mandando: esto solo evita el herd y deja la
+// cola legible. Los patrones son LIKE fijos del código, nunca datos de entrada. Devuelve cuántas filas movió.
+func (s *Svc) reprogramarPausados(ctx context.Context, cid uuid.UUID, canal string, paso time.Duration, patrones ...string) int64 {
+	if cid == uuid.Nil || len(patrones) == 0 {
+		return 0
+	}
+	args := []any{cid, canal, paso.Milliseconds()}
+	cond := make([]string, 0, len(patrones))
+	for _, p := range patrones {
+		args = append(args, p)
+		cond = append(cond, fmt.Sprintf("detalle LIKE $%d", len(args)))
+	}
+	q := fmt.Sprintf(`
+		WITH pend AS (
+			SELECT id, row_number() OVER (ORDER BY proximo_at, created_at) - 1 AS pos
+			FROM mensajes
+			WHERE competition_id = $1 AND canal = $2 AND estado IN ('en_cola', 'reintentando')
+			  AND (%s)
+		)
+		UPDATE mensajes m
+		SET proximo_at = now() + (pend.pos * $3) * interval '1 millisecond',
+			detalle = 'En cola: turno asignado al reanudar el canal',
+			updated_at = now()
+		FROM pend WHERE m.id = pend.id`, strings.Join(cond, " OR "))
+	tag, err := s.a.DB.Exec(ctx, q, args...)
+	if err != nil {
+		s.a.Log.Warn("reprogramar la cola pausada", "competicion", cid.String(), "canal", canal, "err", err)
+		return 0
+	}
+	return tag.RowsAffected()
+}
+
 func (s *Svc) procesar(ctx context.Context, p pendiente) {
 	t, err := s.plantilla(ctx, p.cid, p.clave)
 	if err != nil {
@@ -194,7 +231,7 @@ func (s *Svc) procesar(ctx context.Context, p pendiente) {
 	var ok bool
 	var cambiado time.Time
 	if err := s.a.DB.QueryRow(ctx, `SELECT ok, cambiado_at FROM smtp_estado WHERE competition_id = $1`, p.cid).Scan(&ok, &cambiado); err == nil && !ok && time.Since(cambiado) < time.Minute {
-		s.devolver(ctx, p, time.Minute-time.Since(cambiado)+time.Second, "SMTP caído: reintento automático")
+		s.devolver(ctx, p, time.Minute-time.Since(cambiado)+time.Second, pausaEmail+"SMTP caído: reintento automático")
 		return
 	}
 	// Pace per sending account (the competition's emails per minute, 2000 a day), shared with the campaigns.
@@ -288,7 +325,7 @@ func (s *Svc) procesarWA(ctx context.Context, p pendiente, t plantillaEfectiva) 
 		if d, err := s.a.Redis.TTL(ctx, caido).Result(); err == nil && d > espera {
 			espera = d
 		}
-		s.devolver(ctx, p, espera, causa)
+		s.devolver(ctx, p, espera, pausaCanalWA+causa)
 		return
 	}
 	// The turn of the number (one every 30–60 s and the caps of ritmo.go), shared with the campaigns.
@@ -302,7 +339,7 @@ func (s *Svc) procesarWA(ctx context.Context, p pendiente, t plantillaEfectiva) 
 	id, err := s.enviarWA(ctx, c, p.destino, waDe(t.WA, texto, p.vars))
 	seguidas := s.a.Keys.Of("messaging", "canal-pausas", p.cid.String(), "whatsapp")
 	if err == nil {
-		s.a.Redis.Del(ctx, seguidas)
+		s.a.Redis.Del(ctx, seguidas, caido)
 		s.anotar(ctx, remitenteWA(c, p.cid), p.destino, true)
 		detalle := "Enviado"
 		if c.Modo == "simulado" {
@@ -345,7 +382,7 @@ func (s *Svc) procesarWA(ctx context.Context, p pendiente, t plantillaEfectiva) 
 			causa += fmt.Sprintf(" %d intentos sin conexión: el siguiente, hacia las %s.", k, time.Now().Add(espera).In(horaMadrid()).Format("15:04"))
 		}
 		_ = s.a.Redis.Set(ctx, caido, causa, espera).Err()
-		s.devolver(ctx, p, espera, causa)
+		s.devolver(ctx, p, espera, pausaCanalWA+causa)
 		return
 	}
 	if ew.codigo != 0 {
@@ -386,6 +423,12 @@ func (s *Svc) estadoSMTP(ctx context.Context, cid uuid.UUID, cfg smtpCfg, ok boo
 	} else {
 		_, _ = s.a.DB.Exec(ctx, `INSERT INTO smtp_estado (competition_id, ok, servidor, error) VALUES ($1, false, $2, $3)
 			ON CONFLICT (competition_id) DO UPDATE SET ok = false, servidor = EXCLUDED.servidor, error = EXCLUDED.error, cambiado_at = now()`, cid, cfg.servidor(), msg)
+	}
+	// The server came back: spread the emails that were waiting for it instead of letting them all wake at once.
+	if cid != uuid.Nil && ok && (nuevo || !antes) {
+		ritmo := 120
+		_ = s.a.DB.QueryRow(ctx, `SELECT ritmo_minuto FROM ajustes WHERE competition_id = $1`, cid).Scan(&ritmo)
+		s.reprogramarPausados(ctx, cid, "email", time.Minute/time.Duration(max(ritmo, 1)), pausaEmail+"%", "SMTP caído:%")
 	}
 	if cid == uuid.Nil || (!nuevo && antes == ok) || (nuevo && ok) {
 		return

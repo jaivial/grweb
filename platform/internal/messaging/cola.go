@@ -47,7 +47,7 @@ type ColaPausa struct {
 
 // estimarSalidas fills SalidaAt of the pending messages of a page, playing the queue in order (from the first
 // pending one, so a later page counts the ones before it) against the sender's turn, its hourly and daily caps (with
-// the warm-up), the pause of the channel and the quiet hours. An estimate: the first-contact cap and the campaigns
+// the warm-up and the first-contact cap), the pause of the channel and the quiet hours. An estimate: the campaigns
 // that share the number are not simulated. Returns the pause of the channel, if any.
 func (s *Svc) estimarSalidas(ctx context.Context, cid uuid.UUID, canal string, offset int, items []ColaItem) *ColaPausa {
 	ahora := time.Now()
@@ -78,30 +78,78 @@ func (s *Svc) estimarSalidas(ctx context.Context, cid uuid.UUID, canal string, o
 		pausa = &ColaPausa{Motivo: motivo, Hasta: ahora.Add(max(ttl, 0))}
 		t = later(t, pausa.Hasta)
 	}
-	// What the sender already sent in the windows of the caps, then each message of the queue as it would go out.
-	var envios []time.Time
-	if rows, err := s.a.DB.Query(ctx, `SELECT at FROM envio_registro WHERE remitente = $1 AND at > now() - interval '24 hours' ORDER BY at`, remitente); err == nil {
-		envios, _ = pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	type envioSim struct {
+		at    time.Time
+		nuevo bool
 	}
-	rows, err := s.a.DB.Query(ctx, `SELECT proximo_at FROM mensajes WHERE competition_id = $1 AND canal = $2 AND estado IN ('en_cola', 'reintentando', 'enviando')
+	// What the sender already sent in the windows of the caps, then each message of the queue as it would go out.
+	var envios []envioSim
+	if rows, err := s.a.DB.Query(ctx, `SELECT at, nuevo FROM envio_registro WHERE remitente = $1 AND at > now() - interval '24 hours' ORDER BY at`, remitente); err == nil {
+		envios, _ = pgx.CollectRows(rows, func(r pgx.CollectableRow) (envioSim, error) {
+			var e envioSim
+			err := r.Scan(&e.at, &e.nuevo)
+			return e, err
+		})
+	}
+	type proximoSim struct {
+		at      time.Time
+		destino string
+	}
+	rows, err := s.a.DB.Query(ctx, `SELECT proximo_at, destino::text FROM mensajes WHERE competition_id = $1 AND canal = $2 AND estado IN ('en_cola', 'reintentando', 'enviando')
 		ORDER BY `+colaFiltros["pendientes"].orden+` LIMIT $3`, cid, canal, offset+len(items))
 	if err != nil {
 		return pausa
 	}
-	proximos, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	proximos, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (proximoSim, error) {
+		var p proximoSim
+		err := r.Scan(&p.at, &p.destino)
+		return p, err
+	})
 	if err != nil {
 		return pausa
 	}
+	conocidos := map[string]bool{}
+	if canal == "whatsapp" {
+		if rows, err := s.a.DB.Query(ctx, `SELECT huella FROM envio_contactos WHERE remitente = $1`, remitente); err == nil {
+			for rows.Next() {
+				var h string
+				if rows.Scan(&h) == nil {
+					conocidos[h] = true
+				}
+			}
+			rows.Close()
+		}
+	}
 	loc := s.zonaDe(ctx, cid)
 	lleno := func(ventana time.Duration, tope int) (time.Time, bool) {
-		i := sort.Search(len(envios), func(i int) bool { return envios[i].After(t.Add(-ventana)) })
+		i := sort.Search(len(envios), func(i int) bool { return envios[i].at.After(t.Add(-ventana)) })
 		if tope > 0 && len(envios)-i >= tope {
-			return envios[i].Add(ventana), true
+			return envios[i].at.Add(ventana), true
+		}
+		return t, false
+	}
+	llenoNuevos := func(ventana time.Duration, tope int) (time.Time, bool) {
+		if canal != "whatsapp" || tope <= 0 {
+			return t, false
+		}
+		i := sort.Search(len(envios), func(i int) bool { return envios[i].at.After(t.Add(-ventana)) })
+		n := 0
+		var primero time.Time
+		for _, e := range envios[i:] {
+			if e.nuevo {
+				if n == 0 {
+					primero = e.at
+				}
+				n++
+			}
+		}
+		if n >= tope {
+			return primero.Add(ventana), true
 		}
 		return t, false
 	}
 	for k, p := range proximos {
-		t = later(t, p)
+		t = later(t, p.at)
 		for {
 			if canal == "whatsapp" {
 				t = finSilencio(t, loc)
@@ -114,13 +162,21 @@ func (s *Svc) estimarSalidas(ctx context.Context, cid uuid.UUID, canal string, o
 				t = nt
 				continue
 			}
+			if nt, ok := llenoNuevos(time.Hour, waNuevosPorHora); ok {
+				t = nt
+				continue
+			}
 			break
 		}
 		if k >= offset && k-offset < len(items) {
 			salida := t
 			items[k-offset].SalidaAt = &salida
 		}
-		envios = append(envios, t)
+		nuevo := false
+		if canal == "whatsapp" && !strings.HasSuffix(p.destino, "@g.us") {
+			nuevo = !conocidos[s.huella(p.destino)]
+		}
+		envios = append(envios, envioSim{at: t, nuevo: nuevo})
 		t = t.Add(paso)
 	}
 	return pausa
