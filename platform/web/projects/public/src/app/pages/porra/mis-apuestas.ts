@@ -308,7 +308,7 @@ export class MisApuestasPage {
   protected cuotaTxt(a: Apuesta): string {
     const m = this.mercado(a);
     const o = m?.opciones.find((x) => x.atletaId === a.atletaId);
-    return o && o.apostado > 0 ? cuotaFmt(o.cuota || m!.bote / o.apostado) : '—';
+    return o?.cuota ? cuotaFmt(o.cuota) : o && o.apostado > 0 ? cuotaFmt(m!.bote / o.apostado) : '—';
   }
   /** El icono de la fila según el estado de la apuesta. */
   protected icono(a: Apuesta): { name: GrIconName; cls: string } {
@@ -323,8 +323,9 @@ export class MisApuestasPage {
     const m = this.mercado(a);
     if (!m) return 0;
     const o = m.opciones.find((x) => x.atletaId === a.atletaId);
-    if (!o || o.apostado <= 0) return 0;
-    return (m.bote / o.apostado) * a.importe;
+    if (!o) return 0;
+    if (o.cuota) return o.cuota * a.importe;
+    return o.apostado > 0 ? (m.bote / o.apostado) * a.importe : 0;
   }
   /** Lo cobrado: floor(bote × importe / apostado a los ganadores), el reparto parimutuel del backend. */
   protected cobro(a: Apuesta): number {

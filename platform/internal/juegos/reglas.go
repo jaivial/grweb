@@ -154,13 +154,12 @@ type premioBote struct {
 	Importe   int64
 }
 
-// repartoBote splits the pot parimutuel (contract §6.2): every winner gets floor(pot × own bet / total bet on the
-// winners); with several tied winners the pot is shared among the bets of all of them. The floors leave less than
-// one coin per winning bet: that remainder goes one coin at a time to the largest stakes (ties by bet id), so the
-// payouts add up to the pot exactly. If nobody bet on the winners (the result IS definitive), everything is returned.
+// repartoBote pays the winners with the odds of the close (cuotas.go): (pot + seeds) / (stake on the winners + their
+// seeds), at least 1,01; with several tied winners they share one odds. The seeds are virtual: the game adds the
+// coins above the real pot. If nobody bet on the winners (the result IS definitive), everything is returned.
 // An empty list of winners means that nobody won: the whole pot comes back (the caller decides if the result was
 // definitive).
-func repartoBote(apuestas []apuestaLote, ganadores []uuid.UUID) []premioBote {
+func repartoBote(apuestas []apuestaLote, ganadores []uuid.UUID, semillas map[string]int64) []premioBote {
 	ganado := map[uuid.UUID]bool{}
 	for _, g := range ganadores {
 		ganado[g] = true
@@ -185,23 +184,18 @@ func repartoBote(apuestas []apuestaLote, ganadores []uuid.UUID) []premioBote {
 	for _, a := range apuestas {
 		bote += a.Importe
 	}
-	sort.SliceStable(ganadoras, func(i, k int) bool {
-		a, b := ganadoras[i], ganadoras[k]
-		if a.Importe != b.Importe {
-			return a.Importe > b.Importe
+	var semTotal, semGanador int64
+	for k, v := range semillas {
+		semTotal += v
+		if id, err := uuid.Parse(k); err == nil && ganado[id] {
+			semGanador += v
 		}
-		return bytes.Compare(a.ID[:], b.ID[:]) < 0
-	})
-	out := make([]premioBote, 0, len(ganadoras))
-	var pagado int64
-	for _, a := range ganadoras {
-		importe := bote * a.Importe / totalGanador
-		pagado += importe
-		out = append(out, premioBote{ApuestaID: a.ID, FanID: a.FanID, Importe: importe})
 	}
-	for i := 0; pagado < bote; i++ {
-		out[i].Importe++
-		pagado++
+	cuota := cuotaDe(bote, semTotal, totalGanador, semGanador)
+	sort.SliceStable(ganadoras, func(i, k int) bool { return bytes.Compare(ganadoras[i].ID[:], ganadoras[k].ID[:]) < 0 })
+	out := make([]premioBote, 0, len(ganadoras))
+	for _, a := range ganadoras {
+		out = append(out, premioBote{ApuestaID: a.ID, FanID: a.FanID, Importe: premioGanador(a.Importe, cuota)})
 	}
 	return out
 }

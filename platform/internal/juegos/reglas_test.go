@@ -37,37 +37,43 @@ func TestVariarClausula(t *testing.T) {
 	}
 }
 
-// ---- pure rules: parimutuel pot split (contract §6.2, including tie and nobody hit) ----
+// ---- pure rules: payout with the odds of the close (seeds + real bets, minimum 1,01; tie and nobody hit) ----
 
 func TestRepartoBote(t *testing.T) {
 	A, B, C := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	b1, b2, b3 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 
-	t.Run("un ganador", func(t *testing.T) {
-		// pot 4.000: winner A took 1.000 of 4.000 → he takes the whole pot.
+	t.Run("sin semillas paga el bote", func(t *testing.T) {
+		// pot 4.000, winner A took 1.000 → odds 4,00 → 4.000.
 		premios := repartoBote([]apuestaLote{{ID: b1, AtletaID: A, FanID: uuid.Must(uuid.NewV7()), Importe: 1000},
-			{ID: b2, AtletaID: B, FanID: uuid.Must(uuid.NewV7()), Importe: 3000}}, []uuid.UUID{A})
+			{ID: b2, AtletaID: B, FanID: uuid.Must(uuid.NewV7()), Importe: 3000}}, []uuid.UUID{A}, nil)
 		if len(premios) != 1 || premios[0].ApuestaID != b1 || premios[0].Importe != 4000 {
 			t.Fatalf("reparto incorrecto: %+v", premios)
 		}
 	})
 
-	t.Run("proporcional", func(t *testing.T) {
-		// pot 4.000, winner bets 1.000+3.000 → floor proportional, no rounding remainder.
-		f1, f2 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-		premios := repartoBote([]apuestaLote{{ID: b1, AtletaID: A, FanID: f1, Importe: 1000},
-			{ID: b3, AtletaID: A, FanID: f2, Importe: 3000}}, []uuid.UUID{A})
-		if premios[0].Importe != 1000 || premios[1].Importe != 3000 {
-			t.Fatalf("reparto proporcional incorrecto: %+v", premios)
+	t.Run("con semillas", func(t *testing.T) {
+		// pot 1.000 only on A, seeds A 1.000 / B 1.000 → (1.000+2.000)/(1.000+1.000) = 1,5 → 1.500.
+		premios := repartoBote([]apuestaLote{{ID: b1, AtletaID: A, FanID: uuid.Must(uuid.NewV7()), Importe: 1000}},
+			[]uuid.UUID{A}, map[string]int64{A.String(): 1000, B.String(): 1000})
+		if premios[0].Importe != 1500 {
+			t.Fatalf("cuota con semillas incorrecta: %+v", premios)
 		}
 	})
 
-	t.Run("empate reparte entre todos", func(t *testing.T) {
-		// tied A and B: bets to both share the pot (2.000 winner → 1.000 each).
+	t.Run("mínimo 1,01", func(t *testing.T) {
+		// everything on the favourite: the payout never goes below the bet × 1,01.
+		premios := repartoBote([]apuestaLote{{ID: b1, AtletaID: A, FanID: uuid.Must(uuid.NewV7()), Importe: 1000}}, []uuid.UUID{A}, nil)
+		if premios[0].Importe != 1010 {
+			t.Fatalf("mínimo 1,01 incumplido: %+v", premios)
+		}
+	})
+
+	t.Run("empate reparte la misma cuota", func(t *testing.T) {
 		f1, f2 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 		premios := repartoBote([]apuestaLote{{ID: b1, AtletaID: A, FanID: f1, Importe: 1000},
-			{ID: b2, AtletaID: B, FanID: f2, Importe: 1000}}, []uuid.UUID{A, B})
-		if len(premios) != 2 || premios[0].Importe != 1000 || premios[1].Importe != 1000 {
+			{ID: b2, AtletaID: B, FanID: f2, Importe: 1000}, {ID: b3, AtletaID: C, FanID: f2, Importe: 2000}}, []uuid.UUID{A, B}, nil)
+		if len(premios) != 2 || premios[0].Importe != 2000 || premios[1].Importe != 2000 {
 			t.Fatalf("reparto con empate incorrecto: %+v", premios)
 		}
 	})
@@ -75,7 +81,7 @@ func TestRepartoBote(t *testing.T) {
 	t.Run("nadie acierta devolución", func(t *testing.T) {
 		f1, f2 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 		premios := repartoBote([]apuestaLote{{ID: b1, AtletaID: A, FanID: f1, Importe: 700},
-			{ID: b2, AtletaID: B, FanID: f2, Importe: 300}}, []uuid.UUID{C})
+			{ID: b2, AtletaID: B, FanID: f2, Importe: 300}}, []uuid.UUID{C}, map[string]int64{A.String(): 500})
 		if len(premios) != 2 {
 			t.Fatalf("devolución incompleta: %+v", premios)
 		}
@@ -89,4 +95,40 @@ func TestRepartoBote(t *testing.T) {
 			}
 		}
 	})
+}
+
+// ---- starting odds from the profile ----
+
+func TestCuotasDePartida(t *testing.T) {
+	A, B, C := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	ops := []uuid.UUID{A, B, C}
+	f := func(v float64) *float64 { return &v }
+	mc := mercadoRow{Tipo: "categoria", Sexo: "M", Categoria: "-83"}
+	perf := map[uuid.UUID]perfilAtleta{A: {Total: f(700)}, B: {SQ: f(220), BP: f(140), DL: f(260)}}
+	fz := map[uuid.UUID]float64{}
+	for _, a := range ops {
+		if v, ok := fuerza(perf[a], nil, mc); ok {
+			fz[a] = v
+		}
+	}
+	sem := semillasDe(ops, probabilidades(ops, fz))
+	tot := sumaSemillas(ops, sem)
+	cA, cB, cC := cuotaDe(0, tot, 0, sem[A.String()]), cuotaDe(0, tot, 0, sem[B.String()]), cuotaDe(0, tot, 0, sem[C.String()])
+	if !(cA < cB && cB < cC) || cA < CuotaMinima {
+		t.Fatalf("orden de cuotas de partida: A %.2f B %.2f C %.2f", cA, cB, cC)
+	}
+	// a bet on C lowers C and raises A
+	c2C, c2A := cuotaDe(5000, tot, 5000, sem[C.String()]), cuotaDe(5000, tot, 0, sem[A.String()])
+	if !(c2C < cC && c2A > cA) {
+		t.Fatalf("las apuestas no mueven la cuota: C %.2f→%.2f A %.2f→%.2f", cC, c2C, cA, c2A)
+	}
+	// without data, equal odds and never below 1,01
+	u := semillasDe(ops, probabilidades(ops, nil))
+	if u[A.String()] != u[C.String()] || cuotaDe(0, 0, 0, 0) != CuotaMinima {
+		t.Fatalf("sin datos: %+v", u)
+	}
+	// GL with bodyweight
+	if g, ok := fuerza(perfilAtleta{Total: f(600), Peso: f(80), Sexo: "M"}, nil, mercadoRow{Tipo: "gl", Sexo: "M"}); !ok || g < 70 || g > 100 {
+		t.Fatalf("GL fuera de rango: %v", g)
+	}
 }
