@@ -6,7 +6,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { GrButton, GrIcon, type GrIconName } from '@grcup/ui';
-import { GrSelector, iniciales, type OpcionSelector } from '../porra/componentes';
+import { GrAvatarAtleta, GrSelector, type OpcionSelector } from '../porra/componentes';
 import {
   type AtletaAlineado, type AtletaDetalle, type AtletaMercado, type ConceptoNota, type EstadoSala, type EventoNota, type Mov, type MovimientoFeed, type Nota,
   type TramoNota, deltaNota, diaCorto, nota1, nota2, pctClausula, tramoNota,
@@ -419,13 +419,13 @@ export class SinSala {
  */
 @Component({
   selector: 'gr-alineacion-lista',
-  imports: [GrNota],
+  imports: [GrNota, GrAvatarAtleta],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-2' },
   template: `
     @for (a of atletas(); track a.atletaId; let i = $index) {
       <p class="flex items-center gap-3 rounded-md bg-bg-card px-3 py-2">
-        <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent-700 text-meta text-text-primary">{{ ini(a.nombre) }}</span>
+        <gr-avatar-atleta class="size-8 bg-accent-700 text-meta text-text-primary" [nombre]="a.nombre" [foto]="a.fotoUrl" />
         <span class="flex min-w-0 flex-1 flex-col gap-0.5">
           <span class="truncate text-label-s text-text-primary">{{ a.nombre }}</span>
           <span class="text-meta text-text-tertiary">{{ t().posiciones[i] ?? '' }}</span>
@@ -454,9 +454,6 @@ export class AlineacionLista {
   protected readonly pie = computed(() => (this.final() ? this.t().notaFinal : this.t().provisional(this.conNota())));
   protected readonly mediaTxt = computed(() => nota2(this.media()));
   protected readonly color = computed(() => colorNota(this.media(), this.final() || this.conNota() > 0));
-  protected ini(n: string): string {
-    return iniciales(n);
-  }
 }
 
 /** La etiqueta de cada concepto del desglose de la nota (Figma «Desglose de la nota»). */
@@ -529,11 +526,11 @@ export class SparklineClausula {
  */
 @Component({
   selector: 'gr-market-row',
-  imports: [GrButton, GrIcon, ClauseTrend, SparklineClausula],
+  imports: [GrButton, GrIcon, ClauseTrend, SparklineClausula, GrAvatarAtleta],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[class]': 'clases()' },
   template: `
-    <span class="flex size-10 shrink-0 items-center justify-center rounded-full border-[1.5px] bg-bg-raised font-display text-[15px] text-text-primary italic" [class]="atleta().esMio ? 'border-info/70' : 'border-line-strong'">{{ ini() }}</span>
+    <gr-avatar-atleta class="size-10 border-[1.5px] bg-bg-raised font-display text-[15px] text-text-primary italic" [class]="atleta().esMio ? 'border-info/70' : 'border-line-strong'" [nombre]="atleta().nombre" [foto]="atleta().fotoUrl" />
     <button type="button" class="min-w-0 flex-1 basis-[9rem] py-1 text-left" (click)="ficha.emit()" [attr.aria-label]="t().verFicha + atleta().nombre">
       <span class="block truncate text-label-m text-text-primary hover:underline underline-offset-4">{{ atleta().nombre }}</span>
       <span class="block truncate text-body-s text-text-tertiary">{{ subtitulo() }}</span>
@@ -592,7 +589,6 @@ export class MarketRow {
     return `${m}:${seg < 10 ? '0' : ''}${seg}`;
   });
 
-  protected readonly ini = computed(() => iniciales(this.atleta().nombre));
   protected readonly subtitulo = computed(() => {
     const a = this.atleta();
     const dia = diaCorto(a.dia, this.i18n.locale()); // the fantasy mixes every day: say when he competes
@@ -663,7 +659,7 @@ export class FeedRow {
 /** El modal de clausulazo (Figma «Modal Clausulazo»): quién cobra, cuánto pagas, tu saldo antes y después y la protección. */
 @Component({
   selector: 'gr-clausulazo-modal',
-  imports: [GrButton, GrIcon],
+  imports: [GrButton, GrIcon, GrAvatarAtleta],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents', '(document:keydown.escape)': 'cerrar.emit()' },
   template: `
@@ -680,7 +676,7 @@ export class FeedRow {
             <p class="flex items-center gap-2 text-meta text-text-secondary"><gr-icon name="users" [size]="16" class="shrink-0" /><span class="min-w-0 truncate">{{ t().sala }} · {{ sala() }}</span></p>
           }
           <p class="flex items-center gap-3 rounded-md border border-line-strong bg-bg-card px-3 py-3">
-            <span class="flex size-11 shrink-0 items-center justify-center rounded-full border-[1.5px] border-accent/80 bg-bg-raised font-display text-[16px] italic">{{ ini() }}</span>
+            <gr-avatar-atleta class="size-11 border-[1.5px] border-accent/80 bg-bg-raised font-display text-[16px] italic" [nombre]="atleta().nombre" [foto]="atleta().fotoUrl" />
             <span class="min-w-0 flex-1">
               <span class="block truncate text-label-m">{{ atleta().nombre }}</span>
               <span class="block truncate text-body-s text-text-tertiary">{{ subtitulo() }}</span>
@@ -760,7 +756,6 @@ export class ClausulazoModal {
   readonly cerrar = output<void>();
   readonly pagar = output<void>();
 
-  protected readonly ini = computed(() => iniciales(this.atleta().nombre));
   protected readonly subtitulo = computed(() => {
     const a = this.atleta();
     return `${a.sexo === 'F' ? this.t().femenino : this.t().masculino}${a.categoria ? ' · ' + a.categoria.replace('-', '−') + ' kg' : ''}`;
@@ -778,7 +773,7 @@ export class ClausulazoModal {
 /** La ficha del atleta (Figma «Ficha del atleta»): la curva de la cláusula y el desglose de puntos. */
 @Component({
   selector: 'gr-athlete-sheet',
-  imports: [GrIcon, GrNota, ClauseTrend],
+  imports: [GrIcon, GrNota, ClauseTrend, GrAvatarAtleta],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents', '(document:keydown.escape)': 'cerrar.emit()' },
   template: `
@@ -787,7 +782,7 @@ export class ClausulazoModal {
       <div class="relative flex max-h-[92dvh] w-full max-w-[460px] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-line-strong bg-bg-raised p-5 shadow-card md:max-h-none md:rounded-none md:border-y-0 md:border-r-0">
         <header class="flex items-start justify-between gap-3">
           <span class="flex min-w-0 items-center gap-3">
-            <span class="flex size-12 shrink-0 items-center justify-center rounded-full border-2 border-accent/70 bg-bg-raised font-display text-[18px] italic">{{ ini() }}</span>
+            <gr-avatar-atleta class="size-12 border-2 border-accent/70 bg-bg-raised font-display text-[18px] italic" [nombre]="atleta()?.nombre" [foto]="atleta()?.fotoUrl" />
             <span class="min-w-0">
               <span class="block truncate text-ui-h5">{{ atleta()?.nombre ?? t().atleta }}</span>
               <span class="block truncate text-body-s text-text-tertiary">{{ subtitulo() }}</span>
@@ -893,7 +888,6 @@ export class AthleteSheet {
     if (a.duenoAlias) return '@' + a.duenoAlias;
     return this.t().libreMin;
   });
-  protected readonly ini = computed(() => iniciales(this.atleta()?.nombre));
   protected readonly subtitulo = computed(() => {
     const a = this.atleta();
     if (!a) return '';
