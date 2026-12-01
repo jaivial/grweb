@@ -94,7 +94,10 @@ export class FanSession {
     if (this.pendiente && !forzar) return this.pendiente;
     // Only the current ask writes the session: a dropped one (the tab came back) must not overwrite the new answer,
     // and a failure is not an answer worth sharing (a frozen tab left the old one hanging forever).
+    // No directo session but signed in to the athlete area (other cookie): the area hands over the linked account.
     const p: Promise<Fan | null> = firstValueFrom(this.http.get<Fan>(`${this.base}/yo`))
+      .then((f) => f ?? firstValueFrom(this.http.post('/api/area-atleta/fan-sesion', {}, { observe: 'response' }))
+        .then((r) => (r.status === 200 ? firstValueFrom(this.http.get<Fan>(`${this.base}/yo`)) : null)))
       .then((f) => {
         if (this.pendiente === p) this.yo.set(f ?? null);
         return f ?? null;
