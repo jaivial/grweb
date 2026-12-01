@@ -284,6 +284,31 @@ func (s *Svc) cambioGrupos(ctx context.Context, cid uuid.UUID, ifm, accion strin
 	return err
 }
 
+// mismosGrupos: the sessions present in both versions have the same groups (classes and notes). A change of groups
+// alone (e.g. a note) must still be publishable.
+func mismosGrupos(a, b Snapshot) bool {
+	antes := map[uuid.UUID][]SnapGrupo{}
+	for _, d := range a.Dias {
+		for _, f := range d.Sesiones {
+			antes[f.ID] = f.Grupos
+		}
+	}
+	for _, d := range b.Dias {
+		for _, f := range d.Sesiones {
+			g, ok := antes[f.ID]
+			if !ok {
+				continue
+			}
+			if !slices.EqualFunc(g, f.Grupos, func(x, y SnapGrupo) bool {
+				return x.Nota == y.Nota && slices.Equal(x.Femenino, y.Femenino) && slices.Equal(x.Masculino, y.Masculino)
+			}) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (s *Svc) registerGrupos() {
 	api := s.a.API
 	type crearIn struct {

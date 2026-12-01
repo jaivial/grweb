@@ -355,6 +355,9 @@ func diff(prev *Snapshot, cur Snapshot, byID map[uuid.UUID]atleta, loc *time.Loc
 	if prev != nil && !mismaAgenda(*prev, cur) {
 		d.Cambios = append(d.Cambios, Cambio{Tipo: "agenda", Titulo: "Agenda e info del día", Antes: "", Despues: "actualizada"})
 	}
+	if prev != nil && !mismosGrupos(*prev, cur) {
+		d.Cambios = append(d.Cambios, Cambio{Tipo: "sesion", Titulo: "Grupos de las sesiones", Antes: "", Despues: "actualizados"})
+	}
 	sort.SliceStable(d.Cambios, func(i, j int) bool { return d.Cambios[i].Tipo < d.Cambios[j].Tipo })
 	for _, id := range d.afectados {
 		if a, ok := byID[id]; ok {
