@@ -47,6 +47,14 @@ type SnapSesion struct {
 	PesajeInicio time.Time    `json:"pesajeInicio"`
 	PesajeFin    time.Time    `json:"pesajeFin"`
 	Atletas      []SnapAtleta `json:"atletas"`
+	Grupos       []SnapGrupo  `json:"grupos,omitempty" doc:"Grupos de la sesión (versiones anteriores: sin grupos)"`
+}
+
+// SnapGrupo is a group of a published session (its number is given by the public page, in event order).
+type SnapGrupo struct {
+	Femenino  []string `json:"femenino,omitempty"`
+	Masculino []string `json:"masculino,omitempty"`
+	Nota      string   `json:"nota,omitempty"`
 }
 
 // SnapDia is a day of a published version.
@@ -131,8 +139,12 @@ func snapshot(b Borrador, byID map[uuid.UUID]atleta, numero int) Snapshot {
 			continue
 		}
 		sd := dia(f.Dia)
+		var gs []SnapGrupo
+		for _, g := range f.Grupos {
+			gs = append(gs, SnapGrupo{Femenino: g.Femenino, Masculino: g.Masculino, Nota: g.Nota})
+		}
 		sd.Sesiones = append(sd.Sesiones, SnapSesion{ID: f.ID, Prueba: f.Prueba, Titulo: f.Titulo, Sexo: f.Sexo, SexoFijo: f.SexoFijo, Categorias: f.Categorias, Inicio: f.Inicio, Fin: f.Fin,
-			DuracionMin: f.DuracionMin, PesajeInicio: f.PesajeInicio, PesajeFin: f.PesajeFin, Atletas: as})
+			DuracionMin: f.DuracionMin, PesajeInicio: f.PesajeInicio, PesajeFin: f.PesajeFin, Atletas: as, Grupos: gs})
 	}
 	for _, a := range b.Agenda {
 		sd := dia(a.Dia)

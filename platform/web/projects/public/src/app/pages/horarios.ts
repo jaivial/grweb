@@ -12,6 +12,7 @@ import { Seo } from '../core/seo';
 import { Newsletter } from '../layout/newsletter';
 import { Page } from '../layout/page';
 import { Fav } from './atletas';
+import { GrSesionHorario } from '../core/sesion-horario';
 import { applySeo } from './content';
 import { Community, Related, type RelatedLink } from './landings';
 
@@ -91,7 +92,7 @@ const T = {
  */
 @Component({
   selector: 'gr-horarios-page',
-  imports: [RouterLink, Page, FormsModule, GrAlert, GrIcon, GrSkeleton, Fav, Related, Community, Newsletter, LocPipe, DivisionPipe],
+  imports: [RouterLink, Page, FormsModule, GrAlert, GrIcon, GrSkeleton, Fav, Related, Community, Newsletter, LocPipe, DivisionPipe, GrSesionHorario],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let h = data();
@@ -167,15 +168,10 @@ const T = {
             @for (r of filas(); track r.h?.id ?? r.t + r.item?.titulo) {
               @if (r.h; as f) {
                 @if (vista() === 'todos') {
-                  <!-- Figma «Horario · fila» (same block as the home): no accordion, the time big on the right -->
-                  <article class="flex items-center gap-4 rounded-lg border border-line-subtle bg-bg-card p-4 md:px-5">
-                    <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <p class="flex items-center gap-2"><span class="text-label-xs text-white uppercase">{{ t().sexo(f.sexo) }}</span>@if (f.ep) { <span class="inline-flex h-5 items-center rounded-sm border border-accent/50 px-1.5 text-mono-xs text-accent-text">{{ f.ep }}</span> }</p>
-                      <p class="text-display-2xs">{{ pesos(f) }}</p>
-                      <p class="text-body-xs text-text-tertiary">{{ t().atletas(f.total) }} · {{ t().pesaje }} {{ hora(f.pesajeInicio) }}–{{ hora(f.pesajeFin) }}</p>
-                    </div>
-                    <p class="flex shrink-0 items-center gap-2 self-center text-ui-h3 tabular-nums"><gr-icon name="clock" [size]="22" class="text-text-tertiary" />{{ hora(f.inicio) }}</p>
-                  </article>
+                  <!-- Official AEP schedule layout: «Sesión N · AEP X», groups with their classes, the time (white) on the right -->
+                  <gr-sesion-horario [h]="f" [hora]="hora(f.inicio)" [pesos]="pesos(f)">
+                    <p class="text-body-xs text-text-tertiary">{{ t().atletas(f.total) }} · {{ t().pesaje }} {{ hora(f.pesajeInicio) }}–{{ hora(f.pesajeFin) }}</p>
+                  </gr-sesion-horario>
                 } @else {
                   @let abierto = vista() === 'favs' || abiertos().has(f.id) || q().length > 1;
                   <article class="overflow-hidden rounded-lg border bg-bg-card" [class]="abierto && vista() === 'detallado' ? 'border-accent/50' : 'border-line-subtle'">
