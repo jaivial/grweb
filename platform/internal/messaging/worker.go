@@ -164,7 +164,14 @@ func (s *Svc) reprogramarPausados(ctx context.Context, cid uuid.UUID, canal stri
 		s.a.Log.Warn("reprogramar la cola pausada", "competicion", cid.String(), "canal", canal, "err", err)
 		return 0
 	}
-	return tag.RowsAffected()
+	movidos := tag.RowsAffected()
+	if movidos > 0 {
+		_ = s.tx(ctx, func(tx pgx.Tx) error {
+			return events.Enqueue(ctx, tx, events.New(ctx, "mensaje.cola", map[string]any{"canal": canal, "motivo": "reanudada"},
+				events.Competition(cid.String()), events.ForPermission("campanas.enviar")))
+		})
+	}
+	return movidos
 }
 
 func (s *Svc) procesar(ctx context.Context, p pendiente) {

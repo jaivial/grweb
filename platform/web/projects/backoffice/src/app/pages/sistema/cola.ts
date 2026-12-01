@@ -21,7 +21,8 @@ const dos = (n: number) => String(n).padStart(2, '0');
 /**
  * «Sistema › Cola de envío»: the WhatsApp and email notifications waiting for their turn (ritmo anti-spam of
  * messaging), the failed ones with the log of their tries and the sent ones. Live: the admin stream's
- * «mensaje.estado» reloads the page and the countdown ticks every second against the server clock.
+ * «mensaje.estado» y «mensaje.cola» recargan la página y la cuenta atrás avanza cada segundo contra el reloj del
+ * servidor.
  */
 @Component({
   selector: 'bo-sistema-cola',
@@ -169,7 +170,7 @@ export class SistemaColaPage {
     });
     const t = setInterval(() => this.ahora.set(Date.now()), 1000);
     const sub = this.rt.events.subscribe((e) => {
-      if (e.tipo !== 'mensaje.estado') return;
+      if (e.tipo !== 'mensaje.estado' && e.tipo !== 'mensaje.cola') return;
       // a burst (a queue being drained, a bulk send) becomes one reload
       clearTimeout(this.recarga);
       this.recarga = setTimeout(() => void this.cargar(true), 700);
