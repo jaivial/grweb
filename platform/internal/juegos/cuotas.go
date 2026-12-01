@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,10 +29,21 @@ const (
 	semillaPorAtleta = 1000
 	// CuotaMaxima: the highest odds (a long shot without data never shows ×200).
 	CuotaMaxima = 50.0
-	// pesoUniforme: share of the prior that is equal for everybody (the profile is a guess, not a certainty).
+	// pesoUniforme: share of the prior that is equal for everybody when every athlete has data (the profile is a
+	// guess, not a certainty). It grows up to pesoUniforme+pesoSinDatos as fewer athletes of the market have data.
 	pesoUniforme = 0.35
-	// temperatura: a 10 % better mark than the average multiplies the chance by e.
-	temperatura = 0.10
+	pesoSinDatos = 0.45
+	// beta: one (robust) standard deviation above the market median multiplies the chance by e^beta.
+	beta = 0.9
+	// dispersionMin: floor of the log-strength spread (about 5 %), so near-equal athletes do not split into extremes.
+	dispersionMin = 0.05
+	// ratioMaximo: the strongest athlete's weight is at most this many times the weakest one's.
+	ratioMaximo = 10.0
+	// probMaxFavorito: no prior gives anybody more than this chance (starting odds never below about x1,8).
+	probMaxFavorito = 0.55
+	// zSinDatosMin: an athlete without data counts as slightly below the weakest known one, but never more than one
+	// deviation under the median (an empty profile is not proof of being the worst).
+	zSinDatosMin = -1.0
 )
 
 // perfilAtleta is what the odds read of an athlete: declared best lifts and weigh-in (athletes service).
@@ -146,51 +158,114 @@ func fuerza(p perfilAtleta, vivo *MarcadorAtleta, mc mercadoRow) (float64, bool)
 				v, okm = lv, true
 			}
 		}
-		return v, okm
+		if !okm || mc.Categoria != "" {
+			return v, okm // one weight class: plain kg compare fine
+		}
+		// every weight class in one market: kg per bodyweight^(2/3), so the heaviest does not win by default
+		peso, okp := pos(p.Peso)
+		if !okp {
+			cat := p.Categoria
+			if cat == "" && vivo != nil {
+				cat = vivo.Categoria
+			}
+			peso = pesoDeCategoria(cat)
+		}
+		if peso <= 0 {
+			return 0, false
+		}
+		return v / math.Pow(peso, 2.0/3.0), true
 	}
 }
 
-// probabilidades is our prior: a softmax of each athlete's strength against the average of the market, mixed with an
-// equal share. Athletes without data take a bit less than the weakest known one; with no data at all, equal chances.
+// probabilidades is our prior. Strengths become robust z-scores of their log (median and MAD of the athletes with
+// data), so every market (kg, GL points, kg per bodyweight) has the same sensitivity: w = e^(beta*z). Athletes without
+// data sit just under the weakest known one (at most one deviation below the median). The weights keep a max/min
+// ratio of ratioMaximo, the equal share grows as fewer athletes have data and nobody gets more than probMaxFavorito.
 func probabilidades(opciones []uuid.UUID, fuerzas map[uuid.UUID]float64) map[uuid.UUID]float64 {
-	n := float64(len(opciones))
-	out := make(map[uuid.UUID]float64, len(opciones))
+	n := len(opciones)
+	out := make(map[uuid.UUID]float64, n)
 	if n == 0 {
 		return out
 	}
-	var suma, minimo float64
-	k := 0
+	var logs []float64
 	for _, a := range opciones {
-		if f, ok := fuerzas[a]; ok {
-			suma += f
-			if k == 0 || f < minimo {
-				minimo = f
-			}
-			k++
+		if f, ok := fuerzas[a]; ok && f > 0 {
+			logs = append(logs, math.Log(f))
 		}
 	}
+	k := len(logs)
 	if k == 0 {
 		for _, a := range opciones {
-			out[a] = 1 / n
+			out[a] = 1 / float64(n)
 		}
 		return out
 	}
-	media := suma / float64(k)
-	pesos := make(map[uuid.UUID]float64, len(opciones))
+	med := mediana(logs)
+	dev := make([]float64, k)
+	for i, l := range logs {
+		dev[i] = math.Abs(l - med)
+	}
+	sigma := math.Max(mediana(dev)*1.4826, dispersionMin)
+	zmin := math.Inf(1)
+	for _, l := range logs {
+		zmin = math.Min(zmin, (l-med)/sigma)
+	}
+	zSin := math.Max(zmin-0.1, zSinDatosMin)
+	lim := math.Log(ratioMaximo) / beta / 2 // e^(beta*(zmax-zmin)) <= ratioMaximo
+	pesos := make(map[uuid.UUID]float64, n)
 	var total float64
 	for _, a := range opciones {
-		f, ok := fuerzas[a]
-		if !ok {
-			f = minimo * 0.97
+		z := zSin
+		if f, ok := fuerzas[a]; ok && f > 0 {
+			z = (math.Log(f) - med) / sigma
 		}
-		w := math.Exp((f/media - 1) / temperatura)
+		z = math.Max(-lim, math.Min(lim, z))
+		w := math.Exp(beta * z)
 		pesos[a] = w
 		total += w
 	}
+	uni := pesoUniforme + pesoSinDatos*(1-float64(k)/float64(n))
 	for _, a := range opciones {
-		out[a] = (1-pesoUniforme)*pesos[a]/total + pesoUniforme/n
+		out[a] = (1-uni)*pesos[a]/total + uni/float64(n)
 	}
-	return out
+	return topeFavorito(opciones, out)
+}
+
+// topeFavorito caps every chance at probMaxFavorito and spreads the excess over the rest in proportion.
+func topeFavorito(opciones []uuid.UUID, p map[uuid.UUID]float64) map[uuid.UUID]float64 {
+	if len(opciones) < 2 {
+		return p
+	}
+	for range opciones {
+		var exceso, resto float64
+		for _, a := range opciones {
+			if p[a] > probMaxFavorito {
+				exceso += p[a] - probMaxFavorito
+				p[a] = probMaxFavorito
+			} else if p[a] < probMaxFavorito {
+				resto += p[a]
+			}
+		}
+		if exceso <= 1e-12 || resto <= 0 {
+			break
+		}
+		for _, a := range opciones {
+			if p[a] < probMaxFavorito {
+				p[a] += exceso * p[a] / resto
+			}
+		}
+	}
+	return p
+}
+
+func mediana(v []float64) float64 {
+	c := append([]float64(nil), v...)
+	sort.Float64s(c)
+	m := len(c) / 2
+	if len(c)%2 == 1 {
+		return c[m]
+	}
+	return (c[m-1] + c[m]) / 2
 }
 
 // semillasDe turns the prior into virtual stakes (they add up to semillaPorAtleta × athletes).
