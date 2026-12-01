@@ -344,7 +344,7 @@ export class PorraPage {
     const m = s ? this.store.mercados().find((x) => x.id === s.mercadoId) : undefined;
     const o = m?.opciones.find((x) => x.atletaId === s?.atletaId);
     if (!m || !o || imp <= 0) return 0;
-    const c = Math.max(1.01, (m.bote + (m.semillas ?? 0) + imp) / (o.apostado + (o.semilla ?? 0) + imp));
+    const c = Math.min(50, Math.max(1.01, (m.bote + (m.semillas ?? 0) + imp) / (o.apostado + (o.semilla ?? 0) + imp)));
     return Math.max(imp + 1, Math.floor(imp * c));
   });
 
