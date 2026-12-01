@@ -597,9 +597,9 @@ interface FilaHorario { t: string; flight?: PubFlight; item?: { titulo: string; 
           }
         </div>
         <div class="contents md:flex md:flex-row md:items-center md:gap-4">
-          <div class="order-1 flex gap-1.5 md:order-none" role="tablist" [attr.aria-label]="tx().dias">
+          <div class="order-1 flex flex-wrap justify-center gap-1.5 md:order-none md:flex-nowrap md:justify-start" role="tablist" [attr.aria-label]="tx().dias">
             @for (d of dias(); track d.fecha; let i = $index) {
-              <button type="button" role="tab" [attr.aria-selected]="i === diaSel()" (click)="diaSel.set(i)" class="relative h-11 shrink-0 px-4 font-display text-[18px] uppercase italic" [class]="i === diaSel() ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'">
+              <button type="button" role="tab" [attr.aria-selected]="i === diaSel()" (click)="diaSel.set(i)" class="relative h-11 basis-[calc(50%-3px)] px-4 text-center font-display md:basis-auto md:shrink-0 text-[18px] uppercase italic" [class]="i === diaSel() ? 'text-text-primary' : 'text-text-muted hover:text-text-secondary'">
                 {{ d.etiqueta }}<span class="absolute inset-x-4 bottom-0 h-[3px] rounded-[2px]" [class]="i === diaSel() ? 'bg-accent' : 'bg-transparent'"></span>
               </button>
             }
