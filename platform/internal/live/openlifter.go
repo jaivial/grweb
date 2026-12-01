@@ -81,11 +81,12 @@ type turnoMesa struct {
 
 func (s *Svc) turnoKey(cid uuid.UUID) string { return s.a.Keys.Of("live", "turno-mesa", cid.String()) }
 
-// guardarTurno keeps the desk's order and, when it changed, bumps the live version and emits directo.turno so
-// /en-directo and the arena screen refetch.
-func (s *Svc) guardarTurno(ctx context.Context, cid uuid.UUID, t *TurnoOL) {
+// guardarTurno keeps the desk's order of the sesion its group resolved to and, when it changed, bumps the live
+// version and emits directo.turno so /en-directo and the arena screen refetch. Only while the live shows that sesion:
+// a desk on another group never paints its order on the sesion in progress.
+func (s *Svc) guardarTurno(ctx context.Context, cid, sesion uuid.UUID, t *TurnoOL) {
 	e, err := s.estadoLeer(ctx, cid)
-	if err != nil || e.Fase != "en_directo" || e.SesionID == nil {
+	if err != nil || e.Fase != "en_directo" || e.SesionID == nil || *e.SesionID != sesion {
 		return
 	}
 	v, err := json.Marshal(turnoMesa{Sesion: *e.SesionID, Movimiento: e.Movimiento, Turno: *t})
@@ -240,8 +241,8 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 	if b.Estado != nil && f == nil {
 		res.Avisos = append(res.Avisos, AvisoOL{Mensaje: "Ningún atleta del grupo en pantalla está en los horarios publicados: el directo no cambia de sesión."})
 	}
-	if b.Turno != nil {
-		s.guardarTurno(ctx, cid, b.Turno)
+	if b.Turno != nil && f != nil {
+		s.guardarTurno(ctx, cid, f.ID, b.Turno)
 	}
 	if res.Intentos+res.Veredictos+res.Correcciones > 0 || res.Estado {
 		s.bump(ctx, cid)
