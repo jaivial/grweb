@@ -2,9 +2,9 @@
  * porra/mercado-resumen.ts — resumen de un mercado de porra (Figma «En vivo»): el bote, los tres atletas más apostados
  * con su cuota en vivo y «Ver más» para el resto. Lo usan /porra («En vivo») y la pestaña Porra del directo.
  */
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { I18n, type Lang } from '../../core/i18n';
-import type { Mercado } from '../../core/juegos';
+import type { Mercado, OpcionMercado } from '../../core/juegos';
 import { OddsRow } from './componentes';
 import { monedas } from './formato';
 import { kg, sexoTxt } from './ranking';
@@ -45,7 +45,7 @@ export function etiquetaDeMercado(m: Mercado, lang: Lang): string {
       @if (filas().length) {
         <ul class="flex flex-col" [attr.id]="'vivo-lista-' + mercado().id">
           @for (f of visibles(); track f.opcion.atletaId) {
-            <li><gr-odds-row [opcion]="f.opcion" [bote]="mercado().bote" [total]="mercado().bote" [lider]="f.pos === 0 && f.opcion.apostado > 0" [activo]="false" [mostrarSub]="false" /></li>
+            <li><gr-odds-row [opcion]="f.opcion" [bote]="mercado().bote" [total]="mercado().bote" [lider]="f.pos === 0 && f.opcion.apostado > 0" [activo]="false" [mostrarSub]="false" [compacto]="true" (info)="perfil.emit(f.opcion)" /></li>
           }
         </ul>
         @if (filas().length > tope) {
@@ -62,6 +62,8 @@ export class MercadoResumen {
   readonly mercado = input.required<Mercado>();
   /** La etiqueta del mercado (la de su categoría o su título). */
   readonly etiqueta = input.required<string>();
+  /** Botón de info de un atleta: abrir su perfil (gr-perfil-atleta). */
+  readonly perfil = output<OpcionMercado>();
   protected readonly i18n = inject(I18n);
   protected readonly t = this.i18n.dict(T);
   protected readonly monedas = (v: number | null | undefined) => monedas(v, this.i18n.locale());

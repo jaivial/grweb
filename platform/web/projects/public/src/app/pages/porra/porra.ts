@@ -248,18 +248,18 @@ const T = {
           } @empty {
             <p class="py-10 text-center text-body-s text-text-tertiary" role="status">{{ t().sinMercado(nivelTxt()) }}</p>
           }
-          <gr-perfil-atleta [opcion]="perfil()" [jornada]="mercadoActivo()?.jornadaId ?? ''" (cerrar)="perfil.set(null)" />
           } @else {
             <!-- En vivo: los tres más apostados del mercado elegido, con «Ver más» -->
             @if (mercadosSel().length) {
               <p class="flex items-center gap-1.5 font-mono text-[12px] text-text-secondary">@let pj = t().porrasEnJuego(monedas(resumen().porras), monedas(resumen().bote));{{ pj[0] }}<span class="size-2.5 rounded-full bg-warning" aria-hidden="true"></span>{{ pj[1] }}</p>
               @for (m of mercadosSel(); track m.id) {
-                <gr-mercado-resumen [mercado]="m" [etiqueta]="etiquetaMercado(m)" />
+                <gr-mercado-resumen [mercado]="m" [etiqueta]="etiquetaMercado(m)" (perfil)="perfil.set($event)" />
               }
             } @else {
               <p class="py-10 text-center text-body-s text-text-tertiary" role="status">{{ t().sinMercado(nivelTxt()) }}</p>
             }
           }
+          <gr-perfil-atleta [opcion]="perfil()" [jornada]="mercadoActivo()?.jornadaId ?? ''" (cerrar)="perfil.set(null)" />
           </gr-porra-navegacion>
         }
 
