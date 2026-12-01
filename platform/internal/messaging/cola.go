@@ -78,18 +78,20 @@ func (s *Svc) estimarSalidas(ctx context.Context, cid uuid.UUID, canal string, o
 		pausa = &ColaPausa{Motivo: motivo, Hasta: ahora.Add(max(ttl, 0))}
 		t = later(t, pausa.Hasta)
 	}
-	type envioSim struct {
-		at    time.Time
-		nuevo bool
-	}
 	// What the sender already sent in the windows of the caps, then each message of the queue as it would go out.
-	var envios []envioSim
+	var envios, nuevos []time.Time
 	if rows, err := s.a.DB.Query(ctx, `SELECT at, nuevo FROM envio_registro WHERE remitente = $1 AND at > now() - interval '24 hours' ORDER BY at`, remitente); err == nil {
-		envios, _ = pgx.CollectRows(rows, func(r pgx.CollectableRow) (envioSim, error) {
-			var e envioSim
-			err := r.Scan(&e.at, &e.nuevo)
-			return e, err
-		})
+		for rows.Next() {
+			var at time.Time
+			var nuevo bool
+			if rows.Scan(&at, &nuevo) == nil {
+				envios = append(envios, at)
+				if nuevo {
+					nuevos = append(nuevos, at)
+				}
+			}
+		}
+		rows.Close()
 	}
 	type proximoSim struct {
 		at      time.Time
@@ -122,9 +124,9 @@ func (s *Svc) estimarSalidas(ctx context.Context, cid uuid.UUID, canal string, o
 	}
 	loc := s.zonaDe(ctx, cid)
 	lleno := func(ventana time.Duration, tope int) (time.Time, bool) {
-		i := sort.Search(len(envios), func(i int) bool { return envios[i].at.After(t.Add(-ventana)) })
+		i := sort.Search(len(envios), func(i int) bool { return envios[i].After(t.Add(-ventana)) })
 		if tope > 0 && len(envios)-i >= tope {
-			return envios[i].at.Add(ventana), true
+			return envios[i].Add(ventana), true
 		}
 		return t, false
 	}
@@ -132,19 +134,9 @@ func (s *Svc) estimarSalidas(ctx context.Context, cid uuid.UUID, canal string, o
 		if canal != "whatsapp" || tope <= 0 {
 			return t, false
 		}
-		i := sort.Search(len(envios), func(i int) bool { return envios[i].at.After(t.Add(-ventana)) })
-		n := 0
-		var primero time.Time
-		for _, e := range envios[i:] {
-			if e.nuevo {
-				if n == 0 {
-					primero = e.at
-				}
-				n++
-			}
-		}
-		if n >= tope {
-			return primero.Add(ventana), true
+		i := sort.Search(len(nuevos), func(i int) bool { return nuevos[i].After(t.Add(-ventana)) })
+		if len(nuevos)-i >= tope {
+			return nuevos[i].Add(ventana), true
 		}
 		return t, false
 	}
@@ -176,7 +168,10 @@ func (s *Svc) estimarSalidas(ctx context.Context, cid uuid.UUID, canal string, o
 		if canal == "whatsapp" && !strings.HasSuffix(p.destino, "@g.us") {
 			nuevo = !conocidos[s.huella(p.destino)]
 		}
-		envios = append(envios, envioSim{at: t, nuevo: nuevo})
+		envios = append(envios, t)
+		if nuevo {
+			nuevos = append(nuevos, t)
+		}
 		t = t.Add(paso)
 	}
 	return pausa
