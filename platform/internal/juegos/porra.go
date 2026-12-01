@@ -7,7 +7,6 @@ package juegos
 import (
 	"bytes"
 	"context"
-	"math"
 	"sort"
 
 	"github.com/google/uuid"
@@ -28,6 +27,8 @@ type opcionVista struct {
 	Categoria string    `json:"categoria,omitempty"`
 	Apostado  int64     `json:"apostado"`
 	Cuota     float64   `json:"cuota,omitempty"`
+	// Semilla: virtual stake of the starting odds (profile ranking); the odds are (bote+semillas)/(apostado+semilla).
+	Semilla int64 `json:"semilla"`
 }
 
 // mercadoVista is one market with its pot and odds.
@@ -42,6 +43,7 @@ type mercadoVista struct {
 	Estado     string        `json:"estado" enum:"abierto,cerrado,liquidado"`
 	Opciones   []opcionVista `json:"opciones"`
 	Bote       int64         `json:"bote"`
+	Semillas   int64         `json:"semillas" doc:"Suma de las semillas (apuesta virtual del punto de partida)"`
 	Apuestas   int           `json:"apuestas"`
 	Ganador    []uuid.UUID   `json:"ganador,omitempty"`
 	// Devuelto está a true cuando el mercado se liquidó sin ganador (o lo anuló el staff): el bote volvió a las
@@ -51,7 +53,8 @@ type mercadoVista struct {
 
 // mercadosVista lists the markets of a jornada with names, live pot and odds (botes grouped from apuestas).
 func (s *Svc) mercadosVista(ctx context.Context, cid uuid.UUID, j *jornada) ([]mercadoVista, error) {
-	rows, err := s.a.DB.Query(ctx, `SELECT id, tipo, sexo, prueba, categoria, movimiento, titulo, estado, opciones, ganador
+	semillas := map[uuid.UUID]map[string]int64{}
+	rows, err := s.a.DB.Query(ctx, `SELECT id, tipo, sexo, prueba, categoria, movimiento, titulo, estado, opciones, ganador, semillas
 		FROM mercados WHERE jornada_id = $1 ORDER BY created_at`, j.ID)
 	if err != nil {
 		return nil, err
@@ -63,7 +66,8 @@ func (s *Svc) mercadosVista(ctx context.Context, cid uuid.UUID, j *jornada) ([]m
 		var m mercadoRow
 		var t string
 		var g []uuid.UUID
-		if err := rows.Scan(&m.ID, &m.Tipo, &m.Sexo, &m.Prueba, &m.Categoria, &m.Movimiento, &t, &m.Estado, &m.Opciones, &g); err != nil {
+		var sem map[string]int64
+		if err := rows.Scan(&m.ID, &m.Tipo, &m.Sexo, &m.Prueba, &m.Categoria, &m.Movimiento, &t, &m.Estado, &m.Opciones, &g, &sem); err != nil {
 
 			rows.Close()
 			return nil, err
@@ -71,6 +75,7 @@ func (s *Svc) mercadosVista(ctx context.Context, cid uuid.UUID, j *jornada) ([]m
 		ms = append(ms, m)
 		titulos[m.ID] = t
 		ganadores[m.ID] = g
+		semillas[m.ID] = sem
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -147,19 +152,20 @@ func (s *Svc) mercadosVista(ctx context.Context, cid uuid.UUID, j *jornada) ([]m
 		for _, a := range m.Opciones {
 			bote += apostado[botesKey{m.ID, a}]
 		}
+		sem := semillas[m.ID]
+		semTotal := sumaSemillas(m.Opciones, sem)
 		for _, a := range m.Opciones {
 			k := botesKey{m.ID, a}
-			op := opcionVista{AtletaID: a, Nombre: nombres[a], Categoria: categorias[a], Apostado: apostado[k]}
+			op := opcionVista{AtletaID: a, Nombre: nombres[a], Categoria: categorias[a], Apostado: apostado[k], Semilla: sem[a.String()]}
 			if f := fichas[a]; f != nil {
 				op.Slug, op.FotoURL = f.Slug, f.FotoURL
 			}
-			if op.Apostado > 0 && bote > 0 {
-				op.Cuota = math.Round(float64(bote)/float64(op.Apostado)*100) / 100
-			}
+			op.Cuota = cuotaDe(bote, semTotal, op.Apostado, op.Semilla)
 			v.Apuestas += nApuestas[k]
 			v.Opciones = append(v.Opciones, op)
 		}
 		v.Bote = bote
+		v.Semillas = semTotal
 		// Nadie acertó al ganador (o el staff anuló el mercado): el bote volvió a las apuestas (contract §6.2).
 		if m.Estado == "liquidado" && v.Apuestas > 0 {
 			var aGanadores int64
@@ -417,16 +423,15 @@ func encolarCuotasTx(ctx context.Context, tx pgx.Tx, cid uuid.UUID, m mercadoRow
 	for _, a := range m.Opciones {
 		bote += apostado[a]
 	}
+	sem := semillasMercado(ctx, tx, m.ID)
+	semTotal := sumaSemillas(m.Opciones, sem)
 	ops := make([]map[string]any, 0, len(m.Opciones))
 	for _, a := range m.Opciones {
-		op := map[string]any{"atletaId": a.String(), "apostado": apostado[a]}
-		if apostado[a] > 0 {
-			op["cuota"] = math.Round(float64(bote)/float64(apostado[a])*100) / 100
-		}
-		ops = append(ops, op)
+		s := sem[a.String()]
+		ops = append(ops, map[string]any{"atletaId": a.String(), "apostado": apostado[a], "semilla": s, "cuota": cuotaDe(bote, semTotal, apostado[a], s)})
 	}
 	return events.Enqueue(ctx, tx, events.New(ctx, "porra.mercado",
-		map[string]any{"mercadoId": m.ID.String(), "estado": m.Estado, "bote": bote, "opciones": ops},
+		map[string]any{"mercadoId": m.ID.String(), "estado": m.Estado, "bote": bote, "semillas": semTotal, "opciones": ops},
 		events.Competition(cid.String()), events.Audience(events.Public)))
 }
 
@@ -499,7 +504,7 @@ func liquidarMercadoTx(ctx context.Context, tx pgx.Tx, cid uuid.UUID, j jornada,
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	premios := repartoBote(apuestas, ganadores)
+	premios := repartoBote(apuestas, ganadores, semillasMercado(ctx, tx, mc.ID))
 	// The credits of a transaction always take the wallets in fan_id order (contract §6.3): two liquidations that
 	// run at the same time (the worker and the backoffice) cannot deadlock each other.
 	sort.Slice(premios, func(i, k int) bool {

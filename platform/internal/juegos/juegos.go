@@ -47,18 +47,21 @@ const (
 
 // Svc holds the service dependencies.
 type Svc struct {
-	a      *app.App
-	comps  *compref.Resolver
-	live   *svcclient.Client
-	sched  *svcclient.Client
-	fansSv *svcclient.Client // fans: the host's contact for the room notices (internal call, never public)
-	webURL string            // public web (links of the notices)
-	fans   *fanauth.Verifier
-	cache  *cache.Cache
-	marcMu sync.Mutex
-	marc   map[string]marcEntrada
-	marcSF singleflight.Group // one live call per scoreboard key at a time
-	resum  memo               // public summaries of the home (10 s, singleflight)
+	a     *app.App
+	comps *compref.Resolver
+	live  *svcclient.Client
+	sched *svcclient.Client
+	ath   *svcclient.Client // athletes: the profiles behind the starting odds
+	// perfMemo: the athletes' profiles for the odds (1 min)
+	perfMemo memo
+	fansSv   *svcclient.Client // fans: the host's contact for the room notices (internal call, never public)
+	webURL   string            // public web (links of the notices)
+	fans     *fanauth.Verifier
+	cache    *cache.Cache
+	marcMu   sync.Mutex
+	marc     map[string]marcEntrada
+	marcSF   singleflight.Group // one live call per scoreboard key at a time
+	resum    memo               // public summaries of the home (10 s, singleflight)
 	// lobbyMemo: the public part of the lobby per jornada (1 s, singleflight, ST3-R2-1)
 	lobbyMemo memo
 	hor       map[string]horEntrada
@@ -92,6 +95,7 @@ func (s *Svc) init(a *app.App) {
 	s.comps = compref.New(comp, a.Log)
 	s.live = svcclient.New(config.Str("UPSTREAM_LIVE", "http://live:8080"), "juegos", "live", a.Cfg.InternalToken)
 	s.sched = svcclient.New(config.Str("UPSTREAM_SCHEDULE", "http://schedule:8080"), "juegos", "schedule", a.Cfg.InternalToken)
+	s.ath = svcclient.New(config.Str("UPSTREAM_ATHLETES", "http://athletes:8080"), "juegos", "athletes", a.Cfg.InternalToken)
 	s.fansSv = svcclient.New(config.Str("UPSTREAM_FANS", "http://fans:8080"), "juegos", "fans", a.Cfg.InternalToken)
 	s.webURL = strings.TrimRight(config.Str("PUBLIC_WEB_URL", "http://localhost:4200"), "/")
 	s.fans = &fanauth.Verifier{Key: fanauth.Key(a.Cfg.InternalToken), Redis: a.Redis, Keys: a.Keys}

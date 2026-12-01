@@ -45,6 +45,10 @@ func (s *Svc) sincronizar(ctx context.Context, cid uuid.UUID, j jornada) error {
 	}); err != nil && ctx.Err() == nil {
 		s.a.Log.Warn("mercados de la porra", "cid", cid, "jornada", j.ID, "err", err)
 	}
+	// starting odds: the profile ranking of every open market (its own transaction, like the markets sync)
+	if err := s.actualizarSemillas(ctx, cid, j, m); err != nil && ctx.Err() == nil {
+		s.a.Log.Warn("cuotas de partida de la porra", "cid", cid, "jornada", j.ID, "err", err)
+	}
 	return db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
 		cfg, err := configJuegos(ctx, tx, cid)
 		if err != nil {
