@@ -130,6 +130,74 @@ type Grupo struct {
 	Platform int    `json:"platform"`
 	Flight   string `json:"flight" maxLength:"2"`
 	Lift     string `json:"lift" enum:"S,B,D"`
+	Turno    *Turno `json:"turno,omitempty" doc:"Orden de levantamiento que la mesa tiene en pantalla (también atletas sin perfil en GR Cup)"`
+}
+
+// Turno is the lifting order of the desk: who is on the bar and who follows, as OpenLifter computes it.
+type Turno struct {
+	Actual     *TurnoEntrada  `json:"actual,omitempty"`
+	Siguientes []TurnoEntrada `json:"siguientes,omitempty" maxItems:"10"`
+}
+
+// TurnoEntrada is an entry of the desk and the attempt it takes.
+type TurnoEntrada struct {
+	EntryID int `json:"entryId" minimum:"0"`
+	Numero  int `json:"numero" minimum:"1" maximum:"3"`
+}
+
+// categoriaOL turns OpenLifter's weight class («83», «120+») into the platform's («-83», «+120»).
+func categoriaOL(w string) string {
+	w = strings.TrimSpace(w)
+	if w == "" {
+		return ""
+	}
+	if strings.HasSuffix(w, "+") {
+		return "+" + strings.TrimSuffix(w, "+")
+	}
+	return "-" + w
+}
+
+// turnoLive is the desk's order as live receives it: the linked athlete, or the name on the desk when the entry has
+// no athlete in GR Cup (live shows that turn as «atleta no registrado» instead of skipping it).
+func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identidad) map[string]any {
+	por := map[int]*fila{}
+	for _, f := range filas {
+		por[f.EntryID] = f
+	}
+	item := func(x TurnoEntrada) map[string]any {
+		f := por[x.EntryID]
+		if f == nil {
+			return nil
+		}
+		d := &f.Datos
+		kg := map[string][]float64{"S": d.SquatKg, "B": d.BenchKg, "D": d.DeadliftKg}[lift]
+		peso := 0.0
+		if x.Numero-1 < len(kg) {
+			peso = kg[x.Numero-1]
+			if peso < 0 {
+				peso = -peso
+			}
+		}
+		m := map[string]any{"nombre": d.Name, "sexo": d.Sex, "categoria": categoriaOL(d.IntendedWeightClassKg), "movimiento": movDe[lift], "numero": x.Numero, "peso": peso}
+		if f.AtletaID != nil && (f.Vinculo == "auto" || f.Vinculo == "confirmado") && ids[*f.AtletaID] != nil {
+			m["atletaId"] = *f.AtletaID
+		}
+		return m
+	}
+	out := map[string]any{"siguientes": []map[string]any{}}
+	if t.Actual != nil {
+		if m := item(*t.Actual); m != nil {
+			out["actual"] = m
+		}
+	}
+	sig := []map[string]any{}
+	for _, x := range t.Siguientes {
+		if m := item(x); m != nil && len(sig) < 10 {
+			sig = append(sig, m)
+		}
+	}
+	out["siguientes"] = sig
+	return out
 }
 
 // Vinculo is the link of an entry.
@@ -514,8 +582,11 @@ func (s *Svc) aplicar(ctx context.Context, cid uuid.UUID, mesa, por string, fila
 		if juzgado && len(grupoIDs) > 0 {
 			body["estado"] = map[string]any{"atletas": grupoIDs, "movimiento": movDe[grupo.Lift]}
 		}
+		if juzgado && grupo.Turno != nil {
+			body["turno"] = turnoLive(grupo.Turno, grupo.Lift, filas, ids)
+		}
 	}
-	if len(lote) == 0 && body["estado"] == nil {
+	if len(lote) == 0 && body["estado"] == nil && body["turno"] == nil {
 		return
 	}
 	var r struct {

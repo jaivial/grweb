@@ -104,7 +104,7 @@ function escuchar(tipos: string[], recargar: () => void, estado?: (e: GrLiveEsta
     cerrar();
   };
 }
-const EVENTOS = ['directo.estado', 'directo.intento', 'directo.veredicto', 'directo.correccion', 'resultados.publicados', 'resultados.retirados', 'reconectar'];
+const EVENTOS = ['directo.estado', 'directo.turno', 'directo.intento', 'directo.veredicto', 'directo.correccion', 'resultados.publicados', 'resultados.retirados', 'reconectar'];
 
 // ============================================================ /en-directo ===
 
