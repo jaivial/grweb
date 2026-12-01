@@ -45,6 +45,9 @@ func renderizarDe(t Plantilla, c Contenido, vars map[string]string, m Marca) (Re
 // bloqueBajoCuerpo is the HTML that goes under the body without escaping: only the invitation's form, from the
 // variable formulario_html (a ready HTML that athletes compiles; handleEmail keeps it out of the other events).
 func bloqueBajoCuerpo(clave string, vars map[string]string) string {
+	if clave == "horario-publicado" || clave == "horario-cambio" {
+		return tarjetaHorario(vars)
+	}
 	if clave != formularioInvitacion {
 		return ""
 	}
