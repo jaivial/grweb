@@ -153,7 +153,7 @@ const diaSiguiente = (f: string) => {
                     </button>
                     <button grIconButton icon="pencil" [label]="'Editar la sesión de las ' + hora(f.inicio)" (click)="abrirSesion(f)"></button>
                   </header>
-                  <div class="mt-1 text-body-xs text-text-tertiary"><span [class.text-accent-text]="activos(f) > b.config.maxPorSesion">{{ activos(f) }} {{ activos(f) === 1 ? 'atleta' : 'atletas' }}</span> · pesaje {{ hora(f.pesajeInicio) }}–{{ hora(f.pesajeFin) }} · hasta ~{{ hora(f.fin) }}</div>
+                  <div class="mt-1 text-body-xs text-text-tertiary"><span [class.text-accent-text]="activos(f) > b.config.maxPorSesion && !f.grupos?.length">{{ activos(f) }} {{ activos(f) === 1 ? 'atleta' : 'atletas' }}</span> · pesaje {{ hora(f.pesajeInicio) }}–{{ hora(f.pesajeFin) }} · hasta ~{{ hora(f.fin) }}</div>
                   @if (f.numero) {
                     <!-- Groups: «Sesión N» and one line per group, as on the public schedule -->
                     <div class="mt-2 flex flex-col gap-1" data-ui="sesion-grupos">
@@ -393,7 +393,7 @@ const diaSiguiente = (f: string) => {
             <p class="text-body-xs text-text-tertiary">Cada atleta va solo al grupo de su nivel ({{ sEdit.nivel ? nombrePrueba(sEdit.nivel) : 'pon el nivel de la sesión' }}), sexo y categoría. Una categoría en dos grupos se reparte entre ellos.</p>
             @for (g of gEdit; track g.key) {
               <div class="flex flex-col gap-2 rounded-md border border-line-subtle p-3" [attr.data-grupo]="g.numero || 'nuevo'">
-                <p class="flex items-center gap-2 text-label-s">{{ g.numero ? 'Grupo ' + g.numero : 'Grupo nuevo' }}@if (g.id) { <span class="text-body-xs text-text-tertiary">· {{ g.atletas }} atletas</span> }</p>
+                <p class="flex items-center gap-2 text-label-s">{{ g.numero ? 'Grupo ' + g.numero : 'Grupo nuevo' }}@if (g.id) { <span class="text-body-xs text-text-tertiary">· {{ g.atletas }} {{ g.atletas === 1 ? 'atleta' : 'atletas' }}</span> }</p>
                 @for (sx of sexosGrupo; track sx.k) {
                   <div class="flex flex-wrap items-center gap-1.5" [attr.aria-label]="sx.l">
                     <span class="w-16 text-body-xs text-text-tertiary">{{ sx.l }}</span>
@@ -1007,7 +1007,7 @@ export class HorariosPage {
       this.gEdit = this.gEdit.filter((x) => x !== g);
       return;
     }
-    if (!(await this.confirm.ask({ title: `Borrar el grupo ${g.numero}`, text: `Sus ${g.atletas} atletas quedarán sin sesión.`, confirm: 'Borrar', danger: true }))) return;
+    if (!(await this.confirm.ask({ title: `Borrar el grupo ${g.numero}`, text: `${g.atletas === 1 ? 'Su atleta pasará' : 'Sus ' + g.atletas + ' atletas pasarán'} a otro grupo de su nivel, sexo y categoría si lo hay; si no, quedará${g.atletas === 1 ? '' : 'n'} sin sesión.`, confirm: 'Borrar', danger: true }))) return;
     if (await this.run(() => this.api.borrarGrupo(this.cid(), g.id), 'Grupo borrado')) this.refrescarGrupos();
   }
   protected async asignarGrupos(): Promise<void> {
