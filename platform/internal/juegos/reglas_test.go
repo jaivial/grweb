@@ -1,6 +1,7 @@
 package juegos
 
 import (
+	"math"
 	"testing"
 
 	"github.com/google/uuid"
@@ -130,5 +131,53 @@ func TestCuotasDePartida(t *testing.T) {
 	// GL with bodyweight
 	if g, ok := fuerza(perfilAtleta{Total: f(600), Peso: f(80), Sexo: "M"}, nil, mercadoRow{Tipo: "gl", Sexo: "M"}); !ok || g < 70 || g > 100 {
 		t.Fatalf("GL fuera de rango: %v", g)
+	}
+}
+
+// TestCuotasDePartidaNormalizadas reproduces the AEP-3 press market of production: 47 athletes, 3 with data and one
+// outlier. Before: favourite x1,57 and 46 athletes stuck at x50 (x134 without the cap).
+func TestCuotasDePartidaNormalizadas(t *testing.T) {
+	ops := make([]uuid.UUID, 47)
+	for i := range ops {
+		ops[i] = uuid.Must(uuid.NewV7())
+	}
+	fz := map[uuid.UUID]float64{ops[0]: 220, ops[1]: 125, ops[2]: 115}
+	sem := semillasDe(ops, probabilidades(ops, fz))
+	tot := sumaSemillas(ops, sem)
+	fav, enTope := cuotaDe(0, tot, 0, sem[ops[0].String()]), 0
+	for _, a := range ops {
+		if cuotaDe(0, tot, 0, sem[a.String()]) >= CuotaMaxima {
+			enTope++
+		}
+	}
+	if fav < 1.8 || enTope > 0 {
+		t.Fatalf("favorito x%.2f y %d atletas en el tope", fav, enTope)
+	}
+	// a single absurd mark (typo) never leaves the favourite below x1,8
+	ab := map[uuid.UUID]float64{ops[0]: 2000, ops[1]: 200, ops[2]: 190, ops[3]: 185}
+	p := probabilidades(ops[:4], ab)
+	if p[ops[0]] > probMaxFavorito+1e-9 {
+		t.Fatalf("favorito sin tope: %.3f", p[ops[0]])
+	}
+	// one athlete with data in a big market: almost uniform
+	p = probabilidades(ops, map[uuid.UUID]float64{ops[0]: 250})
+	if r := p[ops[0]] / p[ops[1]]; r > 1.6 {
+		t.Fatalf("con 1 de 47 con datos el prior no es casi uniforme: ratio %.2f", r)
+	}
+	// probabilities add up to 1
+	var s float64
+	for _, v := range probabilidades(ops, fz) {
+		s += v
+	}
+	if math.Abs(s-1) > 1e-9 {
+		t.Fatalf("suma %.6f", s)
+	}
+	// open movement market: kg per bodyweight, a lighter athlete with a better ratio is stronger
+	f := func(v float64) *float64 { return &v }
+	mc := mercadoRow{Tipo: "movimiento", Sexo: "M", Movimiento: "bp"}
+	ligero, _ := fuerza(perfilAtleta{BP: f(150), Peso: f(66)}, nil, mc)
+	pesado, _ := fuerza(perfilAtleta{BP: f(180), Peso: f(120)}, nil, mc)
+	if ligero <= pesado {
+		t.Fatalf("movimiento sin normalizar por peso: %.2f vs %.2f", ligero, pesado)
 	}
 }
