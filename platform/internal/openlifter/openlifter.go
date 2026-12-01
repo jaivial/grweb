@@ -579,10 +579,12 @@ func (s *Svc) aplicar(ctx context.Context, cid uuid.UUID, mesa, por string, fila
 				grupoIDs = append(grupoIDs, *f.AtletaID)
 			}
 		}
-		if juzgado && len(grupoIDs) > 0 {
-			body["estado"] = map[string]any{"atletas": grupoIDs, "movimiento": movDe[grupo.Lift]}
+		// Before any decision of the group live only follows it while the competition is already live (a new group
+		// of the same day, or the next day): a desk testing before the event never opens the live.
+		if len(grupoIDs) > 0 {
+			body["estado"] = map[string]any{"atletas": grupoIDs, "movimiento": movDe[grupo.Lift], "juzgado": juzgado}
 		}
-		if juzgado && grupo.Turno != nil {
+		if grupo.Turno != nil && (juzgado || len(grupoIDs) > 0) {
 			body["turno"] = turnoLive(grupo.Turno, grupo.Lift, filas, ids)
 		}
 	}
