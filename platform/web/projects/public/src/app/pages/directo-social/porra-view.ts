@@ -5,13 +5,14 @@
  * `?tab=porra`: ?sexo, ?prueba y ?grupo.
  */
 import { isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { GrButton, GrIcon, GrSkeleton } from '@grcup/ui';
 import { FanSession } from '../../core/fan';
 import { I18n, LocPipe } from '../../core/i18n';
-import { JuegosEnVivo, JuegosEstado, PorraStore, monedas, seguirMercadosEnVivo, type Mercado } from '../../core/juegos';
+import { JuegosEnVivo, JuegosEstado, PorraStore, monedas, seguirMercadosEnVivo, type Mercado, type OpcionMercado } from '../../core/juegos';
+import { PerfilAtleta } from '../porra/perfil-atleta';
 import { MercadoResumen, etiquetaDeMercado } from '../porra/mercado-resumen';
 import { PRUEBA_TXT, PorraNavegacion, filtrosPorra, mercadosSeleccion, saldoNivelTxt } from '../porra/navegacion';
 import { GrCoin } from './ui';
@@ -45,7 +46,7 @@ const T = {
 
 @Component({
   selector: 'gr-porra-view',
-  imports: [RouterLink, LocPipe, GrIcon, GrButton, GrSkeleton, GrCoin, PorraNavegacion, MercadoResumen],
+  imports: [RouterLink, LocPipe, GrIcon, GrButton, GrSkeleton, GrCoin, PorraNavegacion, MercadoResumen, PerfilAtleta],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
@@ -79,7 +80,7 @@ const T = {
           <p class="flex items-center gap-2 rounded-md border border-line-subtle bg-bg-raised p-3 text-body-s text-text-tertiary"><gr-icon name="circle-alert" [size]="16" class="shrink-0" />{{ t().error }}</p>
         } @else if (mercadosSel().length) {
           @for (m of mercadosSel(); track m.id) {
-            <gr-mercado-resumen [mercado]="m" [etiqueta]="etiqueta(m)" />
+            <gr-mercado-resumen [mercado]="m" [etiqueta]="etiqueta(m)" (perfil)="perfil.set({ opcion: $event, jornada: m.jornadaId ?? '' })" />
           }
         } @else {
           <p class="py-4 text-center text-body-xs text-text-tertiary" role="status">{{ t().sinMercado(nivelTxt()) }}</p>
@@ -102,6 +103,7 @@ const T = {
         </a>
       </div>
     </div>
+    <gr-perfil-atleta [opcion]="perfil()?.opcion ?? null" [jornada]="perfil()?.jornada ?? ''" (cerrar)="perfil.set(null)" />
   `,
 })
 export class PorraView {
@@ -115,6 +117,8 @@ export class PorraView {
   private readonly qp = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
 
   protected readonly nav = computed(() => filtrosPorra(this.qp()));
+  /** El atleta cuyo perfil (gr-perfil-atleta) está abierto, con la jornada de su mercado. */
+  protected readonly perfil = signal<{ opcion: OpcionMercado; jornada: string } | null>(null);
   protected readonly cartera = computed(() => this.store.carteraDe(this.nav().prueba));
   protected readonly etiquetaSaldo = computed(() => saldoNivelTxt(this.nav().prueba, this.i18n.lang()));
   protected readonly nivelTxt = computed(() => PRUEBA_TXT[this.nav().prueba]);
