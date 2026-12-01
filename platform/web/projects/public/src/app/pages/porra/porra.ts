@@ -202,7 +202,7 @@ const T = {
               <details class="group">
                 <summary class="min-h-11 cursor-pointer py-2 text-label-s text-text-secondary hover:text-text-primary">{{ t().resumenMercado }}</summary>
                 <gr-graficas-mercados [mercados]="[s.m]" [etiquetas]="[s.titulo]" [conBotes]="false" />
-                <gr-mercado-resumen [mercado]="s.m" [etiqueta]="s.titulo" (perfil)="perfil.set($event)" />
+                <gr-mercado-resumen [mercado]="s.m" [etiqueta]="s.titulo" [incrustado]="true" (perfil)="perfil.set($event)" />
               </details>
             </section>
           } @empty {
@@ -369,7 +369,7 @@ export class PorraPage {
   protected readonly prueba = computed(() => this.nav().prueba);
   protected readonly nivelTxt = computed(() => PRUEBA_TXT[this.prueba()]);
   /** «Saldo AEP-2»: el saldo es el de la jornada del nivel elegido. */
-  protected readonly etiquetaSaldo = computed(() => saldoNivelTxt(this.prueba(), this.i18n.lang()));
+  protected readonly etiquetaSaldo = computed(() => saldoNivelTxt(this.pruebaSaldo(), this.i18n.lang()));
 
   protected readonly q = signal(this.route.snapshot.queryParamMap.get('q') ?? '');
   protected readonly sel = signal<{ mercadoId: string; atletaId: string } | null>(null);
@@ -381,12 +381,13 @@ export class PorraPage {
   /** El atleta cuyo perfil rápido (gr-sheet) está abierto. */
   protected readonly perfil = signal<OpcionMercado | null>(null);
 
-  /** El saldo del nivel del mercado elegido (en «Mis apuestas» puede ser otro nivel que el de la URL). */
-  protected readonly saldo = computed(() => {
+  /** El nivel del saldo: el del mercado elegido (en «Mis apuestas» puede ser otro que el de la URL). */
+  private readonly pruebaSaldo = computed(() => {
     const s = this.sel();
     const p = s ? this.store.mercados().find((x) => x.id === s.mercadoId)?.prueba : undefined;
-    return this.store.saldoDe(p === 'aep2' || p === 'aep3' ? p : this.prueba());
+    return p === 'aep2' || p === 'aep3' ? p : this.prueba();
   });
+  protected readonly saldo = computed(() => this.store.saldoDe(this.pruebaSaldo()));
   protected readonly minimo = computed(() => this.estado.porraMin());
   protected readonly maximo = computed(() => Math.max(this.minimo(), this.estado.porraMax()));
   protected readonly sinSaldo = computed(() => this.fan.conSesion() && this.importe() > this.saldo());
