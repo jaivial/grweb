@@ -29,6 +29,7 @@ type Asignacion struct {
 	Sesion       string    `json:"sesion,omitempty" doc:"BIZ-202: sexo y categorías de peso de la sesión"`
 	Nivel        string    `json:"nivel,omitempty" doc:"BIZ-202: AEP-1/2/3"`
 	Antes        string    `json:"antes,omitempty" doc:"BIZ-202: horario publicado anterior"`
+	Grupo        string    `json:"grupo,omitempty" doc:"«Sesión 2 · Grupo 3»"`
 }
 
 // registerHorarios: schedule publishes a version → every confirmed athlete gets its date, lot and times (athletes not
@@ -137,7 +138,7 @@ func (s *Svc) registerHorarios() {
 						vars["lote"], vars["dia"], vars["hora"] = fmt.Sprint(a.Lote), dia(a.Inicio), hm(a.Inicio)
 						vars["pesaje"] = hm(a.PesajeInicio) + "–" + hm(a.PesajeFin)
 						// BIZ-202: previous schedule, sex / weight classes and AEP level of the session.
-						vars["sesion"], vars["nivel"], vars["antes"] = a.Sesion, a.Nivel, a.Antes
+						vars["sesion"], vars["nivel"], vars["antes"], vars["grupo"] = a.Sesion, a.Nivel, a.Antes, a.Grupo
 						if vars["antes"] == "" {
 							vars["antes"] = "sin horario"
 						}
