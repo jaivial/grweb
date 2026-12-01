@@ -49,6 +49,7 @@ type SyncOL struct {
 	Estado *struct {
 		Atletas    []uuid.UUID `json:"atletas" maxItems:"100" doc:"Atletas del grupo que la mesa tiene en pantalla: el sesion en directo es el suyo"`
 		Movimiento string      `json:"movimiento" enum:"sq,bp,dl"`
+		Juzgado    *bool       `json:"juzgado,omitempty" doc:"La mesa ya ha juzgado algún intento de ese grupo. Sin juzgar, el directo solo lo sigue si ya está en directo"`
 	} `json:"estado,omitempty" doc:"Grupo y movimiento que la mesa tiene en pantalla (solo cuando ya ha juzgado algún intento de ese grupo)"`
 	Turno   *TurnoOL   `json:"turno,omitempty" doc:"Orden de la mesa: quién está en la barra y quién sigue, también sin perfil en GR Cup"`
 	Atletas []AtletaOL `json:"atletas" maxItems:"500"`
@@ -209,7 +210,8 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 		}
 		// Nothing to do when the live already shows that sesion and lift, or the organiser ended the live on it
 		// (a desk left open after the last sesion must not reopen it).
-		if f == nil || (eqID(e.SesionID, &f.ID) && (e.Fase == "finalizado" || (e.Fase == "en_directo" && e.Movimiento == b.Estado.Movimiento))) {
+		sinJuzgar := b.Estado != nil && b.Estado.Juzgado != nil && !*b.Estado.Juzgado
+		if f == nil || (sinJuzgar && e.Fase != "en_directo") || (eqID(e.SesionID, &f.ID) && (e.Fase == "finalizado" || (e.Fase == "en_directo" && e.Movimiento == b.Estado.Movimiento))) {
 			return nil
 		}
 		// The desk moved to another sesion or lift: the live follows it (same events as Directo › estado).
