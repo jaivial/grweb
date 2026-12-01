@@ -43,7 +43,14 @@ func (s *Svc) sincronizarMercados(ctx context.Context, cid uuid.UUID, j jornada)
 		creados, err = sincronizarMercadosTx(ctx, tx, cid, j, cfg, m, degradado)
 		return err
 	})
-	return creados, err
+	if err != nil {
+		return creados, err
+	}
+	// starting odds of the open markets of this jornada (future days too): the profile ranking
+	if e := s.actualizarSemillas(ctx, cid, j, m); e != nil && ctx.Err() == nil {
+		s.a.Log.Warn("cuotas de partida de la porra", "cid", cid, "jornada", j.ID, "err", e)
+	}
+	return creados, nil
 }
 
 // sincronizarMercadosAbiertas keeps the markets of every open or in-play jornada of the competition in step with
