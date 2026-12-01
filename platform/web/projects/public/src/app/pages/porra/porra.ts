@@ -1,7 +1,8 @@
 /**
  * porra/porra.ts — /porra (Figma 211:141707 «Hacer porra», 211:143732 estados y 211:163291 «En vivo»): dos pestañas
- * por query param (`?vista=en-vivo`). Sexo → nivel AEP-2 / AEP-3 → mercado (ganador de categoría de peso, mejor IPF GL,
- * sentadilla, banca, peso muerto) → categoría de peso, todo en la URL (`?sexo&grupo&prueba&peso`). El nivel decide la
+ * por query param (`?vista=en-vivo`). Mercado (ganador de categoría de peso, mejor IPF GL, sentadilla,
+ * banca, peso muerto) → nivel AEP-2 / AEP-3 → pestañas de sexo, con todas las categorías de peso en columna; todo en la
+ * URL (`?grupo&prueba&sexo`). El nivel decide la
  * jornada por debajo: sus mercados, su cartera y a ella van las apuestas. «Hacer porra»: los atletas del mercado con su
  * cuota en vivo, perfil rápido y, al elegir uno, importe con estimación de retorno y «Confirmar porra». «En vivo»: los
  * tres más apostados de cada mercado, con «Ver más».
@@ -157,7 +158,7 @@ const T = {
           <gr-alert tone="warning" [title]="t().errorCarga">{{ e }}</gr-alert>
         } @else {
           <!-- la navegación en dos pasos; su contenido (buscador, atletas, o los resúmenes) va debajo del paso de categorías -->
-          <gr-porra-navegacion [mercados]="store.mercadosDeNivel(prueba())" [sexo]="sexo()" [grupo]="grupo()" [prueba]="prueba()" [peso]="peso()">
+          <gr-porra-navegacion [sexo]="sexo()" [grupo]="grupo()" [prueba]="prueba()" [nivelElegido]="nav().nivelElegido">
           @if (vista() === 'hacer') {
           <!-- buscador: filtra los atletas del mercado elegido -->
           <label class="relative block">
@@ -167,7 +168,7 @@ const T = {
               [placeholder]="t().busca" autocomplete="off" [value]="q()" (input)="q.set($any($event.target).value)" />
           </label>
 
-          @if (mercadoActivo(); as m) {
+          @for (m of mercadosSel(); track m.id) {
             <section class="flex flex-col" [attr.aria-label]="etiquetaMercado(m)">
               <p class="flex items-center justify-between gap-2 pb-2 font-mono text-[11px] tracking-[0.08em] text-text-tertiary uppercase">
                 <span>{{ etiquetaMercado(m) }}</span>
@@ -176,7 +177,7 @@ const T = {
               @if (cerradaM(m)) {
                 <p class="pb-2 text-body-xs text-text-tertiary">{{ m.estado === 'liquidado' ? t().resuelta : t().catCerrada }}</p>
               }
-              @for (o of atletas(); track o.atletaId) {
+              @for (o of atletasDe(m); track o.atletaId) {
                 @if (sel()?.mercadoId === m.id && sel()?.atletaId === o.atletaId) {
                   <div class="my-2 flex flex-col gap-3 rounded-md border border-line-strong bg-bg-raised p-3.5 motion-safe:animate-[gr-desplegar_200ms_ease-out]">
                     <p class="flex items-center gap-2.5">
@@ -244,7 +245,7 @@ const T = {
                 }
               }
             </section>
-          } @else {
+          } @empty {
             <p class="py-10 text-center text-body-s text-text-tertiary" role="status">{{ t().sinMercado(nivelTxt()) }}</p>
           }
           <gr-perfil-atleta [opcion]="perfil()" [jornada]="mercadoActivo()?.jornadaId ?? ''" (cerrar)="perfil.set(null)" />
@@ -285,9 +286,9 @@ export class PorraPage {
   ]);
 
   protected readonly vista = toSignal(this.route.queryParamMap.pipe(map((p): Vista => (p.get('vista') === 'en-vivo' ? 'en-vivo' : 'hacer'))), { initialValue: 'hacer' as Vista });
-  /** El estado de la navegación vive en la URL: ?sexo, ?grupo, ?prueba y ?peso (categoría). */
+  /** El estado de la navegación vive en la URL: ?grupo, ?prueba y ?sexo. */
   private readonly qp = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
-  private readonly nav = computed(() => filtrosPorra(this.qp()));
+  protected readonly nav = computed(() => filtrosPorra(this.qp()));
   protected readonly sexo = computed(() => this.nav().sexo);
   protected readonly grupo = computed(() => this.nav().grupo);
   protected readonly prueba = computed(() => this.nav().prueba);
@@ -322,18 +323,15 @@ export class PorraPage {
     return j?.estado === 'cerrada' || (!!j?.cierreAt && Date.parse(j.cierreAt) <= this.ahora());
   }
 
-  /** Los mercados que se ven con los filtros: en categorías, la de ?peso (o la primera); los demás grupos, todos. */
+  /** Los mercados que se ven con los filtros: todos los del grupo, uno debajo de otro (categorías de peso en columna). */
   protected readonly mercadosSel = computed(() => mercadosSeleccion(this.store.mercadosDeNivel(this.prueba()), this.nav()));
-  /** El mercado de «Hacer porra». */
+  /** El primer mercado (su jornada es la del nivel: la usa el perfil rápido). */
   protected readonly mercadoActivo = computed<Mercado | null>(() => this.mercadosSel()[0] ?? null);
-  protected readonly peso = computed(() => this.nav().peso);
-  /** Los atletas del mercado elegido, filtrados por el buscador y ordenados de la A a la Z. */
-  protected readonly atletas = computed(() => {
-    const m = this.mercadoActivo();
-    if (!m) return [];
+  /** Los atletas de un mercado, filtrados por el buscador y ordenados de la A a la Z. */
+  protected atletasDe(m: Mercado): OpcionMercado[] {
     const q = norm(this.q());
     return m.opciones.filter((o) => !q || norm(o.nombre).includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  });
+  }
   protected readonly mias = computed(() => misPorras(this.store.apuestas()));
   protected readonly resumen = computed(() => {
     const ms = this.mercadosSel();

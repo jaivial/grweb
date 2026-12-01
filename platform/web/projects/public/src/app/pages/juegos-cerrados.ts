@@ -1,7 +1,8 @@
 import { isPlatformBrowser } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, PendingTasks, TransferState, computed, inject, input, makeStateKey } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
-import { GrButton, GrIcon } from '@grcup/ui';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { GrButton, GrIcon, GrSkeleton } from '@grcup/ui';
+import { FanSession } from '../core/fan';
 import { I18n, LocPipe } from '../core/i18n';
 import { JuegosEnVivo, JuegosEstado } from '../core/juegos';
 import { Page } from '../layout/page';
@@ -11,11 +12,15 @@ const T = {
     titulo: 'GRS Porra y GRS Fantasy', eyebrow: 'Juegos del directo', cerrados: 'Los juegos todavía no están abiertos',
     texto: 'La porra y el fantasy se abren muy pronto. Esta página se actualiza sola: cuando abran, podrás jugar aquí mismo sin recargar.',
     directo: 'Ir al directo', como: 'Cómo se juega', nunca: 'Monedas de juego: nunca se compran con dinero.',
+    entraTitulo: 'Inicia sesión para jugar', entraTexto: 'La porra y el GRS Fantasy son para cuentas del directo. Entra como atleta o como público para ver los mercados y jugar con tus monedas.',
+    entrar: 'Iniciar sesión',
   },
   en: {
     titulo: 'GRS Pool and GRS Fantasy', eyebrow: 'Live games', cerrados: 'The games are not open yet',
     texto: 'The pool and the fantasy open very soon. This page updates by itself: once they open you can play right here, no reload needed.',
     directo: 'Go to the live stream', como: 'How to play', nunca: 'Game coins: never bought with money.',
+    entraTitulo: 'Sign in to play', entraTexto: 'The pool and GRS Fantasy are for live-stream accounts. Sign in as an athlete or as a spectator to see the markets and play with your coins.',
+    entrar: 'Sign in',
   },
 };
 
@@ -59,16 +64,29 @@ export class JuegosCerrados {
 
 /**
  * Puerta de /porra y /fantasy: con «Activar juegos» apagado enseña el aviso en lugar de la página (el aviso mantiene
- * abierta la conexión en vivo para pasar a los juegos en cuanto el backoffice los active).
+ * abierta la conexión en vivo para pasar a los juegos en cuanto el backoffice los active). Con los juegos abiertos,
+ * sin sesión de directo solo se ve la llamada a iniciar sesión (abre el modal de acceso: atleta o público).
  */
 @Component({
   selector: 'gr-juegos-puerta',
-  imports: [RouterOutlet, Page, JuegosCerrados],
+  imports: [RouterOutlet, Page, JuegosCerrados, GrButton, GrIcon, GrSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (aviso()) {
       <gr-page [title]="t().titulo" [eyebrow]="t().eyebrow" [centrado]="true">
         <gr-juegos-cerrados />
+      </gr-page>
+    } @else if (!fan.cargada()) {
+      <gr-page [title]="t().titulo" [centrado]="true"><gr-skeleton class="mx-auto block h-72 w-full max-w-[640px] rounded-xl" /></gr-page>
+    } @else if (!fan.conSesion()) {
+      <gr-page [title]="t().titulo" [eyebrow]="t().eyebrow" [centrado]="true">
+        <div class="mx-auto flex max-w-[640px] flex-col items-center gap-4 rounded-xl border border-line-subtle bg-bg-card px-6 py-12 text-center md:px-12" data-ui="juegos-sin-sesion">
+          <span class="flex size-14 items-center justify-center rounded-full border border-accent/40 bg-accent-deep/30 text-accent-text"><gr-icon name="user" [size]="26" /></span>
+          <h2 class="text-ui-h3 text-balance">{{ t().entraTitulo }}</h2>
+          <p class="max-w-[46ch] text-body-s text-text-secondary md:text-body-m">{{ t().entraTexto }}</p>
+          <button type="button" grButton variant="primary" size="l" (click)="entrar()">{{ t().entrar }}</button>
+          <p class="flex items-center gap-1.5 text-body-xs text-text-tertiary"><gr-icon name="lock" [size]="12" class="shrink-0" />{{ t().nunca }}</p>
+        </div>
       </gr-page>
     } @else {
       <router-outlet />
@@ -78,6 +96,8 @@ export class JuegosCerrados {
 export class JuegosPuerta {
   protected readonly estado = inject(JuegosEstado);
   protected readonly t = inject(I18n).dict(T);
+  protected readonly fan = inject(FanSession);
+  private readonly router = inject(Router);
   private readonly vivo = inject(JuegosEnVivo);
   /** What the server rendered, until the browser has its own config (hydration sees the same branch). */
   private readonly inicial: boolean;
@@ -92,6 +112,14 @@ export class JuegosPuerta {
       await this.estado.cargarConfig(browser);
       if (!browser) ts.set(CERRADOS, this.estado.cerrados());
     });
+    // sin sesión, el modal de acceso se abre solo al llegar (una vez); el botón lo vuelve a abrir
+    if (browser) void this.fan.cargar().then((yo) => !yo && !this.aviso() && this.entrar());
+  }
+
+  /** Abre el modal de acceso (atleta o público) y vuelve a esta misma página tras entrar. */
+  protected entrar(): void {
+    const url = this.router.url;
+    this.fan.abrirAcceso(url.includes('/fantasy') ? 'fantasy' : 'porra', url);
   }
 }
 
