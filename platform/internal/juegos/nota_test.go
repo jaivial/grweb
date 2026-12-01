@@ -190,4 +190,3 @@ func TestExtrasDelMarcador(t *testing.T) {
 		t.Fatalf("nota = %v, quiero %v", n.Nota, want)
 	}
 }
-
