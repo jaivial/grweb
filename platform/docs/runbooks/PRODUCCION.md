@@ -120,6 +120,9 @@ ROOT_EMAIL=… ROOT_NOMBRE=… deploy/scripts/secretos.sh prod
    «Vincular con código».
 3. «Avisos de solicitudes de atleta»: teléfonos de los organizadores y los interruptores de los mensajes del alta.
 
+Al volver a vincular el número, `messaging` libera la pausa del canal y reparte la cola en turnos (uno cada 30–60 s,
+con los topes de `ritmo.go`): no hay que borrar claves de Redis a mano ni los mensajes salen todos a la vez.
+
 - El webhook de producción es **público y firmado**: `https://grcup-api.menustudioai.com/api/webhooks/whatsapp`
   (la firma HMAC va en la query; evo-weai añade además la cabecera `authorization: Bearer <clave>`). En el Deployment
   de producción `WEAI_WEBHOOK_ALLOW_INTERNAL` está a `false`: evo-weai no puede llamar a direcciones internas.
