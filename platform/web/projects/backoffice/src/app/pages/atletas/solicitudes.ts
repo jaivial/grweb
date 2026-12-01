@@ -8,7 +8,8 @@ import { Auth } from '../../core/auth';
 import { Competitions } from '../../core/competitions';
 import { Realtime } from '../../core/realtime';
 import { problemOf } from '../../core/api';
-import { BoPageHeader, BoTabs, errText, type BoTab } from '../../shared/ui';
+import { BoPageHeader, BoTabs, Confirm, errText, type BoTab } from '../../shared/ui';
+import { AtletasApi } from './api';
 import { BoSheet } from '../../shared/kit';
 import { tabEnUrl } from '../../shared/tab-url';
 import { SolicitudesContador } from '../../core/solicitudes';
@@ -275,7 +276,12 @@ type Dialogo = 'aprobar' | 'rechazar' | 'borrar' | null;
                 </div>
               </dl>
               @if (d.atletaId) {
-                <a class="mt-2 inline-flex h-11 items-center gap-1 text-label-s text-accent-text" [routerLink]="['/', comps.current()?.slug, 'atletas', d.atletaId]">Ver ficha del atleta <gr-icon name="arrow-right" [size]="14" /></a>
+                <div class="mt-2 flex flex-wrap items-center gap-3">
+                  <a class="inline-flex h-11 items-center gap-1 text-label-s text-accent-text" [routerLink]="['/', comps.current()?.slug, 'atletas', d.atletaId]">Ver ficha del atleta <gr-icon name="arrow-right" [size]="14" /></a>
+                  @if (d.estado !== 'aprobada') {
+                    <button type="button" grButton size="s" icon="send" [loading]="pidiendo()" (click)="pedirAutorizacionTutor(d.atletaId!, true)">Reenviar petición al tutor (email y WhatsApp)</button>
+                  }
+                </div>
               }
             </section>
             @if (d.anteriores?.length) {
@@ -398,7 +404,9 @@ type Dialogo = 'aprobar' | 'rechazar' | 'borrar' | null;
           @if (d.esMenor && !esAutorizacion()) {
             <gr-alert [tone]="d.autorizacion ? 'success' : 'warning'" title="Menor de {{ d.edad }} años · {{ d.autorizacion ? 'autorización guardada' : 'falta autorización' }}">
               {{ d.autorizacion ? 'La autorización firmada está guardada en privado.' : 'Al aprobar se pide la autorización al tutor automáticamente. Si ya la tienes, súbela aquí.' }}
-              <a alertAction [href]="correoAutorizacion()" class="mt-2 inline-flex h-9 items-center gap-1 text-label-s text-accent-text">Pedir autorización <gr-icon name="arrow-right" [size]="14" /></a>
+              @if (d.atletaId && !d.autorizacion) {
+                <button alertAction type="button" grButton size="s" icon="send" class="mt-2" [loading]="pidiendo()" (click)="pedirAutorizacionTutor(d.atletaId!)">Enviar petición al tutor (email y WhatsApp)</button>
+              }
             </gr-alert>
             <section class="flex flex-col gap-2">
               @if (d.autorizacion) {
@@ -645,6 +653,9 @@ export class SolicitudesPage {
   private readonly auth = inject(Auth);
   private readonly live = inject(Realtime);
   private readonly toasts = inject(GrToasts);
+  private readonly atletasApi = inject(AtletasApi);
+  private readonly confirmSvc = inject(Confirm);
+  protected readonly pidiendo = signal(false);
   private readonly location = inject(Location);
   private readonly route = inject(ActivatedRoute);
   private readonly cuposCmp = viewChild(SolicitudesCupos);
@@ -1397,11 +1408,19 @@ export class SolicitudesPage {
     }
   }
 
-  protected correoAutorizacion(): string {
-    const d = this.detalle();
-    const asunto = encodeURIComponent('Autorización para la GR Cup 2026');
-    const cuerpo = encodeURIComponent('Hola,\n\nPara publicar tu ficha de atleta en la GR Cup 2026 necesitamos la autorización firmada de madre, padre o tutor.\n\nGracias.');
-    return `mailto:${d?.email ?? ''}?subject=${asunto}&body=${cuerpo}`;
+  /** Sends the athlete (and tutor) the minor-authorization template by email and WhatsApp, like «Pedir autorización al tutor» in the athlete sheet. */
+  protected async pedirAutorizacionTutor(atletaId: string, reenviar = false): Promise<void> {
+    if (reenviar && !(await this.confirmSvc.ask({ title: 'Reenviar la petición', text: 'Le enviaremos otro email y WhatsApp con un enlace nuevo. El enlace anterior dejará de funcionar.', confirm: 'Reenviar' }))) return;
+    this.pidiendo.set(true);
+    try {
+      const r = await this.atletasApi.pedirAutorizacion(this.cid(), atletaId);
+      const canales = [r.email ? 'email' : '', r.whatsapp ? 'WhatsApp' : ''].filter(Boolean).join(' y ');
+      this.toasts.success(canales ? 'Petición enviada por ' + canales : 'Petición creada', canales ? undefined : 'No se ha podido enviar ni por email ni por WhatsApp.');
+    } catch (e) {
+      this.toasts.error('No se pudo enviar la petición', errText(e));
+    } finally {
+      this.pidiendo.set(false);
+    }
   }
 
   /** 409 (already reviewed) and 412 (edited meanwhile) are shown inside the panel. */
