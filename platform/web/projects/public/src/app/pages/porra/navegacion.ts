@@ -1,8 +1,9 @@
 /**
  * porra/navegacion.ts — navegación de la porra en dos pasos, igual en «Hacer porra», «En vivo» y la pestaña Porra del
- * directo. Paso 1 (sin ?grupo): las cinco categorías de apuesta. Paso 2 (?grupo=X): migas con «← Categorías», sexo,
- * nivel AEP-2 / AEP-3 y, en categorías, las de peso; debajo va el contenido de cada vista (proyectado). Todo el estado
- * vive en la URL (?sexo=F|M&grupo=categoria|gl|sq|bp|dl&prueba=aep2|aep3&peso=-83); ?vista se conserva al cambiar.
+ * directo. Paso 1 (sin ?grupo): las cinco categorías de apuesta. Paso 2 (?grupo=X sin ?prueba): dos botones cuadrados
+ * AEP-2 / AEP-3. Paso 3 (?grupo y ?prueba): migas, pestañas Femenino / Masculino y debajo el contenido de cada vista
+ * (proyectado); en categorías se ven todas las de peso en columna, sin pestañas. Todo el estado
+ * vive en la URL (?sexo=F|M&grupo=categoria|gl|sq|bp|dl&prueba=aep2|aep3); ?vista se conserva al cambiar.
  * `ruta` dice dónde viven sus enlaces: /porra o la página del directo (pestaña Porra).
  */
 import { isPlatformBrowser } from '@angular/common';
@@ -11,7 +12,6 @@ import { ParamMap, RouterLink } from '@angular/router';
 import { GrIcon, type GrIconName } from '@grcup/ui';
 import { I18n, LocPipe, type Lang } from '../../core/i18n';
 import type { Mercado, Sexo } from '../../core/juegos';
-import { kg } from './ranking';
 
 export type Grupo = 'categoria' | 'gl' | 'sq' | 'bp' | 'dl';
 export type Prueba = 'aep2' | 'aep3';
@@ -38,19 +38,17 @@ export interface FiltrosPorra {
   sexo: Sexo;
   grupo: Grupo | null;
   prueba: Prueba;
-  peso: string;
+  /** ?prueba está en la URL: el nivel ya se eligió (si no, se enseñan los botones AEP-2 / AEP-3). */
+  nivelElegido: boolean;
 }
 export function filtrosPorra(p: ParamMap): FiltrosPorra {
-  return { sexo: sexoDeUrl(p.get('sexo')), grupo: grupoDeUrl(p.get('grupo')), prueba: pruebaDeUrl(p.get('prueba')), peso: p.get('peso') ?? '' };
+  return { sexo: sexoDeUrl(p.get('sexo')), grupo: grupoDeUrl(p.get('grupo')), prueba: pruebaDeUrl(p.get('prueba')), nivelElegido: p.has('prueba') };
 }
 
-/** Los mercados que se ven con los filtros: en categorías, solo la de ?peso (o la primera); los demás, todos. */
+/** Los mercados que se ven con los filtros (todas las categorías de peso, en columna); nada hasta elegir el nivel. */
 export function mercadosSeleccion(ms: Mercado[], f: FiltrosPorra): Mercado[] {
-  if (!f.grupo) return [];
-  const l = mercadosDe(ms, f.sexo, f.grupo, f.prueba);
-  if (f.grupo !== 'categoria') return l;
-  const m = l.find((x) => x.categoria === f.peso) ?? l[0];
-  return m ? [m] : [];
+  if (!f.grupo || !f.nivelElegido) return [];
+  return mercadosDe(ms, f.sexo, f.grupo, f.prueba);
 }
 
 /** «Saldo AEP-2» (o «Balance AEP-2»): la etiqueta del saldo de un nivel. */
@@ -62,7 +60,7 @@ const T = {
     mercados: 'Mercados',
     categorias: 'Categorías',
     nivel: 'Nivel de la porra',
-    pesos: 'Categorías de peso',
+    eligeNivel: 'Elige el nivel',
     femenino: 'Femenino',
     masculino: 'Masculino',
     categoria: 'Ganador categoría de peso',
@@ -76,7 +74,7 @@ const T = {
     mercados: 'Markets',
     categorias: 'Categories',
     nivel: 'Pool level',
-    pesos: 'Weight classes',
+    eligeNivel: 'Choose the level',
     femenino: 'Women',
     masculino: 'Men',
     categoria: 'Weight class winner',
@@ -105,7 +103,7 @@ const PASO_MS = 150;
   template: `
     <nav [attr.aria-label]="t().nivel" class="flex gap-2">
       @for (p of pruebas(); track p.v) {
-        <a [routerLink]="ruta() | loc" [queryParams]="{ prueba: p.v, peso: null }" queryParamsHandling="merge"
+        <a [routerLink]="ruta() | loc" [queryParams]="{ prueba: p.v }" queryParamsHandling="merge"
           class="inline-flex h-11 items-center rounded-pill border px-4 text-label-s transition-colors"
           [class]="prueba() === p.v ? 'border-accent bg-accent-deep/50 text-accent-text' : 'border-line-strong bg-bg-surface/60 text-text-secondary hover:text-text-primary'"
           [attr.aria-current]="prueba() === p.v ? 'true' : null">{{ p.l }}</a>
@@ -123,59 +121,62 @@ export class PorraNivel {
 
 /**
  * Navegación de la porra en dos pasos. Paso 1: las cinco categorías (icono y título). Paso 2 (con ?grupo):
- * migas con «← Categorías», sexo, nivel y categorías de peso, y debajo el contenido proyectado. El cambio de paso se
+ * migas, botones AEP-2 / AEP-3 y, con el nivel, pestañas de sexo y debajo el contenido proyectado. El cambio de paso se
  * desvanece (salida y entrada de 150 ms, sin animación con reducción de movimiento) y el foco va al título del paso
  * nuevo, o a la primera categoría al volver.
  */
 @Component({
   selector: 'gr-porra-navegacion',
-  imports: [RouterLink, LocPipe, GrIcon, PorraNivel],
+  imports: [RouterLink, LocPipe, GrIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-4 @container' },
   template: `
     <div class="flex flex-col transition-opacity duration-150 ease-out motion-reduce:transition-none" [class.opacity-0]="saliendo()">
       @if (visible(); as g) {
         <div class="flex flex-col gap-4">
-          <nav class="flex min-w-0 items-center gap-1" [attr.aria-label]="t().categorias">
-            <a [routerLink]="ruta() | loc" [queryParams]="{ grupo: null, peso: null }" queryParamsHandling="merge"
+          <nav class="flex min-w-0 flex-wrap items-center gap-1" [attr.aria-label]="t().categorias">
+            <a [routerLink]="ruta() | loc" [queryParams]="{ grupo: null, prueba: null }" queryParamsHandling="merge"
               class="inline-flex min-h-11 shrink-0 items-center gap-1 pr-2 text-label-s text-text-secondary transition-colors hover:text-text-primary">
               <gr-icon name="arrow-left" [size]="18" />{{ t().categorias }}
             </a>
             <span class="text-text-tertiary" aria-hidden="true">/</span>
-            <h2 #titulo tabindex="-1" class="min-w-0 truncate pl-2 text-label-m text-text-primary outline-none">{{ t()[g] }}</h2>
+            @if (nivelElegido()) {
+              <a [routerLink]="ruta() | loc" [queryParams]="{ prueba: null }" queryParamsHandling="merge"
+                class="inline-flex min-h-11 min-w-0 items-center truncate px-2 text-label-s text-text-secondary transition-colors hover:text-text-primary">{{ t()[g] }}</a>
+              <span class="text-text-tertiary" aria-hidden="true">/</span>
+              <h2 #titulo tabindex="-1" class="shrink-0 pl-2 text-label-m text-text-primary outline-none">{{ pruebaTxt[prueba()] }}</h2>
+            } @else {
+              <h2 #titulo tabindex="-1" class="min-w-0 truncate pl-2 text-label-m text-text-primary outline-none">{{ t()[g] }}</h2>
+            }
           </nav>
 
-          <div class="flex rounded-pill border border-line-subtle bg-bg-surface p-1" role="group" [attr.aria-label]="t().sexo">
+          @if (!nivelElegido()) {
+            <!-- paso 2: el nivel, dos botones cuadrados -->
+            <nav class="mx-auto grid w-full max-w-md grid-cols-2 gap-3" [attr.aria-label]="t().eligeNivel">
+              @for (p of pruebas; track p) {
+                <a [routerLink]="ruta() | loc" [queryParams]="{ prueba: p }" queryParamsHandling="merge"
+                  class="flex aspect-square flex-col items-center justify-center gap-2 rounded-md border border-line-subtle bg-bg-card p-4 text-center transition-colors hover:border-accent hover:bg-accent-deep/30">
+                  <span class="font-display text-[2rem] leading-none text-text-primary uppercase italic md:text-[2.5rem]">{{ pruebaTxt[p] }}</span>
+                </a>
+              }
+            </nav>
+          } @else {
+          <div class="flex border-b border-line-subtle" role="tablist" [attr.aria-label]="t().sexo">
             @for (s of sexos(); track s.v) {
-              <a [routerLink]="ruta() | loc" [queryParams]="{ sexo: s.v, peso: null }" queryParamsHandling="merge"
-                class="flex h-10 flex-1 items-center justify-center rounded-pill border text-label-s transition-colors"
-                [class]="sexo() === s.v ? 'border-line-strong bg-bg-raised text-text-primary' : 'border-transparent text-text-tertiary hover:text-text-primary'"
-                [attr.aria-current]="sexo() === s.v ? 'true' : null">{{ s.l }}</a>
+              <a role="tab" [routerLink]="ruta() | loc" [queryParams]="{ sexo: s.v }" queryParamsHandling="merge"
+                class="-mb-px flex h-11 flex-1 items-center justify-center border-b-2 text-label-s transition-colors"
+                [class]="sexo() === s.v ? 'border-accent text-text-primary' : 'border-transparent text-text-tertiary hover:text-text-primary'"
+                [attr.aria-selected]="sexo() === s.v">{{ s.l }}</a>
             }
           </div>
 
-          <gr-porra-nivel [prueba]="prueba()" [ruta]="ruta()" />
-
-          @if (g === 'categoria' && categorias().length) {
-            <div class="flex flex-col gap-2">
-              <p class="font-mono text-[11px] tracking-[0.08em] text-text-tertiary uppercase">{{ t().pesos }}</p>
-              <nav class="flex flex-wrap gap-2" [attr.aria-label]="t().pesos">
-                @for (m of categorias(); track m.id) {
-                  <a [routerLink]="ruta() | loc" [queryParams]="{ peso: m.categoria }" queryParamsHandling="merge"
-                    class="inline-flex h-11 items-center rounded-pill border px-4 font-mono text-[13px] transition-colors"
-                    [class]="m.id === activa()?.id ? 'border-accent bg-accent-deep/50 text-accent-text' : 'border-line-strong bg-bg-surface/60 text-text-secondary hover:text-text-primary'"
-                    [attr.aria-current]="m.id === activa()?.id ? 'true' : null">{{ kgTxt(m.categoria) }}</a>
-                }
-              </nav>
-            </div>
-          }
-
           <ng-content />
+          }
         </div>
       } @else {
         <nav class="grid gap-2" [class]="dosColumnas() ? 'grid-cols-2' : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-5'" [attr.aria-label]="t().mercados">
           @for (g of grupos(); track g.v) {
-            <a #tarjeta [routerLink]="ruta() | loc" [queryParams]="{ grupo: g.v, sexo: null, prueba: null, peso: null }" queryParamsHandling="merge"
+            <a #tarjeta [routerLink]="ruta() | loc" [queryParams]="{ grupo: g.v, sexo: null, prueba: null }" queryParamsHandling="merge"
               class="flex min-h-32 flex-col items-center justify-start gap-3 rounded-md border border-line-subtle bg-bg-card p-4 text-center transition-colors hover:border-line-strong">
               <span class="flex h-[42px] w-12 items-center justify-center md:h-14 md:w-16">
                 @if (g.imagen; as src) {
@@ -193,20 +194,20 @@ export class PorraNivel {
   `,
 })
 export class PorraNavegacion {
-  readonly mercados = input.required<Mercado[]>();
   readonly sexo = input<Sexo>('F');
   /** El grupo elegido; null = paso de categorías. */
   readonly grupo = input<Grupo | null>(null);
   readonly prueba = input<Prueba>('aep2');
-  /** La categoría de ?peso (vacía = la primera). */
-  readonly peso = input('');
+  /** ?prueba está en la URL (si no, el paso 2 enseña los botones AEP-2 / AEP-3). */
+  readonly nivelElegido = input(false);
   /** Dónde van los enlaces: /porra, o la página del directo para su pestaña Porra. */
   readonly ruta = input('/porra');
   /** Las categorías siempre en dos columnas (la pestaña Porra del directo es estrecha). */
   readonly dosColumnas = input(false);
   protected readonly i18n = inject(I18n);
   protected readonly t = this.i18n.dict(T);
-  protected readonly kgTxt = kg;
+  protected readonly pruebas = PRUEBAS;
+  protected readonly pruebaTxt = PRUEBA_TXT;
   private readonly injector = inject(Injector);
   private readonly reducido = isPlatformBrowser(inject(PLATFORM_ID)) && matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly titulo = viewChild<ElementRef<HTMLElement>>('titulo');
@@ -227,8 +228,6 @@ export class PorraNavegacion {
     { v: 'M' as Sexo, l: this.t().masculino },
   ]);
   protected readonly grupos = computed(() => GRUPOS.map((v) => ({ v, l: this.t()[v], icono: ICONOS[v] ?? null, imagen: IMAGENES[v] ?? null })));
-  protected readonly categorias = computed(() => mercadosDe(this.mercados(), this.sexo(), 'categoria', this.prueba()));
-  protected readonly activa = computed<Mercado | undefined>(() => this.categorias().find((m) => m.categoria === this.peso()) ?? this.categorias()[0]);
 
   constructor() {
     effect(() => {

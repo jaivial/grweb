@@ -72,7 +72,7 @@ const T = {
       <!-- porra: la navegación en dos pasos; con un grupo, el resumen de sus mercados y la llamada a apostar -->
       <div class="flex shrink-0 flex-col gap-3 pt-1">
         <p class="bg-[linear-gradient(180deg,#ff5a6e,#c8102e)] bg-clip-text pr-1 font-display text-[1.25rem] leading-none text-transparent uppercase italic">{{ t().titulo }}</p>
-        <gr-porra-navegacion ruta="/en-directo" [dosColumnas]="true" [mercados]="store.mercadosDeNivel(nav().prueba)" [sexo]="nav().sexo" [grupo]="nav().grupo" [prueba]="nav().prueba" [peso]="nav().peso">
+        <gr-porra-navegacion ruta="/en-directo" [dosColumnas]="true" [sexo]="nav().sexo" [grupo]="nav().grupo" [prueba]="nav().prueba" [nivelElegido]="nav().nivelElegido">
         @if (store.cargando()) {
           <div class="flex flex-col gap-2"><gr-skeleton class="h-12 rounded-md" /><gr-skeleton class="h-12 rounded-md" /><gr-skeleton class="h-12 rounded-md" /></div>
         } @else if (store.error()) {
