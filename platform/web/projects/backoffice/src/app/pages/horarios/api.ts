@@ -11,7 +11,12 @@ export interface Directo { estado: 'programado' | 'en_curso' | 'finalizado'; ret
 export interface Sesion {
   id: string; prueba: string; dia: string; inicio: string; fin: string; duracionMin: number; pesajeInicio: string; pesajeFin: string;
   titulo: string; sexo: 'F' | 'M' | 'X' | ''; categorias: string[]; sexoFijo: boolean; atletas: SesionAtleta[]; directo: Directo; publicado: boolean; avisos: string[];
+  /** Number of the session in the event («Sesión 5») and its groups (athletes assigned automatically). */
+  numero?: number; grupos?: Grupo[];
 }
+/** A group of a session: weight classes per sex; athletes placed automatically by AEP level, sex and class. */
+export interface Grupo { id: string; numero: number; orden: number; femenino: string[]; masculino: string[]; nota: string; atletas: string[] }
+export interface GrupoIn { femenino: string[]; masculino: string[]; nota: string }
 export interface AgendaItem { dia: string; hora: string; titulo: string; icono?: string }
 export interface Conflicto {
   tipo: 'exceso' | 'solape' | 'solape_pesaje' | 'sexo_mixto' | 'categoria' | 'fuera_horario' | 'pausa' | 'baja' | 'sin_sesion' | 'vacio';
@@ -81,6 +86,19 @@ export class HorariosApi {
   }
   atletas(cid: string, id: string, atletas: string[]): Promise<Borrador> {
     return this.take(firstValueFrom(this.http.put<Borrador>(`${this.base(cid)}/sesiones/${id}/atletas`, { atletas }, this.opts())));
+  }
+  crearGrupo(cid: string, sesion: string, g: GrupoIn): Promise<Borrador> {
+    return this.take(firstValueFrom(this.http.post<Borrador>(`${this.base(cid)}/sesiones/${sesion}/grupos`, g, this.opts())));
+  }
+  editarGrupo(cid: string, id: string, g: GrupoIn): Promise<Borrador> {
+    return this.take(firstValueFrom(this.http.put<Borrador>(`${this.base(cid)}/grupos/${id}`, g, this.opts())));
+  }
+  borrarGrupo(cid: string, id: string): Promise<Borrador> {
+    return this.take(firstValueFrom(this.http.delete<Borrador>(`${this.base(cid)}/grupos/${id}`, this.opts())));
+  }
+  /** Re-places every confirmed athlete in the group of their AEP level, sex and weight class. */
+  asignarGrupos(cid: string): Promise<Borrador> {
+    return this.take(firstValueFrom(this.http.post<Borrador>(`${this.base(cid)}/grupos/asignar`, {}, this.opts())));
   }
   agenda(cid: string, items: AgendaItem[]): Promise<Borrador> {
     return this.take(firstValueFrom(this.http.put<Borrador>(`${this.base(cid)}/agenda`, { items }, this.opts())));

@@ -16,6 +16,10 @@ import {
   CATEGORIAS_SEXO, HorariosApi, cat, diaCorto, diaLargo, hora, kg, nombrePrueba, pruebaDeDia,
   type AgendaItem, type Borrador, type Cambio, type Config, type Diff, type Sesion, type SesionAtleta, type VersionInfo,
 } from './api';
+import type { Grupo } from './api';
+
+/** Group being edited in the session drawer (F / M: weight classes per sex). */
+interface GrupoEdit { key: string; id: string; numero: number; atletas: number; F: string[]; M: string[]; nota: string }
 
 /** A drop list: a session or «sin sesión» (id null). */
 interface Lista { id: string | null; atletas: SesionAtleta[] }
@@ -150,6 +154,17 @@ const diaSiguiente = (f: string) => {
                     <button grIconButton icon="pencil" [label]="'Editar la sesión de las ' + hora(f.inicio)" (click)="abrirSesion(f)"></button>
                   </header>
                   <div class="mt-1 text-body-xs text-text-tertiary"><span [class.text-accent-text]="activos(f) > b.config.maxPorSesion">{{ activos(f) }} {{ activos(f) === 1 ? 'atleta' : 'atletas' }}</span> · pesaje {{ hora(f.pesajeInicio) }}–{{ hora(f.pesajeFin) }} · hasta ~{{ hora(f.fin) }}</div>
+                  @if (f.numero) {
+                    <!-- Groups: «Sesión N» and one line per group, as on the public schedule -->
+                    <div class="mt-2 flex flex-col gap-1" data-ui="sesion-grupos">
+                      <p class="text-label-xs text-text-tertiary uppercase">Sesión {{ f.numero }}</p>
+                      @for (g of f.grupos ?? []; track g.id) {
+                        <p class="flex items-baseline gap-2 text-body-xs"><span class="shrink-0 font-semibold text-text-primary">Grupo {{ g.numero }}</span><span class="min-w-0 flex-1 text-text-secondary">{{ lineaGrupo(g) }}</span><span class="shrink-0 font-mono" [class]="g.atletas.length > b.config.maxPorSesion ? 'text-accent-text' : 'text-text-tertiary'">{{ g.atletas.length }} atl.</span></p>
+                      } @empty {
+                        <p class="text-body-xs text-text-muted">Sin grupos: añádelos en <button type="button" class="underline" (click)="abrirSesion(f)">editar sesión</button>.</p>
+                      }
+                    </div>
+                  }
                   @for (a of f.avisos.slice(0, 2); track a) { <p class="mt-2 flex items-start gap-1.5 text-body-xs text-warning"><gr-icon name="triangle-alert" [size]="12" class="mt-0.5 shrink-0" />{{ a }}</p> }
                   @if (!plegada(f)) {
                     <ol class="lista mt-3 flex min-h-14 flex-col gap-1.5" cdkDropList [cdkDropListData]="lista(f)" (cdkDropListDropped)="drop($event)" [cdkDropListDisabled]="!canEdit() || !!nFiltros()" [attr.aria-label]="'Atletas de la sesión de las ' + hora(f.inicio)">
@@ -369,6 +384,35 @@ const diaSiguiente = (f: string) => {
             <p class="text-body-xs text-text-tertiary">{{ sEdit.categorias.length ? 'Sesión ' + (sEdit.sexo === 'F' ? 'femenina' : 'masculina') + ' ' + sEdit.categorias.map(cat).join(' / ') + ' kg.' : 'Sin elegir: se usan las categorías de sus atletas.' }} Otra sesión a la misma hora puede ser del otro sexo.</p>
           </fieldset>
           <p class="text-body-xs text-text-tertiary">Si cambias la hora y no tocas el pesaje, el pesaje se recalcula ({{ raw()?.config?.pesajeAntesMin }} min antes, {{ raw()?.config?.pesajeDuracionMin }} min).</p>
+          <!-- Groups of the session: classes per sex; athletes are assigned automatically (level + sex + class) -->
+          <section class="flex flex-col gap-3 border-t border-line-subtle pt-4" data-ui="grupos-editor">
+            <div class="flex items-center gap-2">
+              <h3 class="flex-1 text-label-m">Grupos</h3>
+              @if (canEdit()) { <button grButton variant="ghost" size="s" icon="refresh" [loading]="guardando()" (click)="asignarGrupos()">Reasignar atletas</button> }
+            </div>
+            <p class="text-body-xs text-text-tertiary">Cada atleta va solo al grupo de su nivel ({{ sEdit.nivel ? nombrePrueba(sEdit.nivel) : 'pon el nivel de la sesión' }}), sexo y categoría. Una categoría en dos grupos se reparte entre ellos.</p>
+            @for (g of gEdit; track g.key) {
+              <div class="flex flex-col gap-2 rounded-md border border-line-subtle p-3" [attr.data-grupo]="g.numero || 'nuevo'">
+                <p class="flex items-center gap-2 text-label-s">{{ g.numero ? 'Grupo ' + g.numero : 'Grupo nuevo' }}@if (g.id) { <span class="text-body-xs text-text-tertiary">· {{ g.atletas }} atletas</span> }</p>
+                @for (sx of sexosGrupo; track sx.k) {
+                  <div class="flex flex-wrap items-center gap-1.5" [attr.aria-label]="sx.l">
+                    <span class="w-16 text-body-xs text-text-tertiary">{{ sx.l }}</span>
+                    @for (c of categoriasSexo[sx.k]; track c) {
+                      <button type="button" class="inline-flex h-9 min-w-12 items-center justify-center rounded-md border px-2 font-mono text-label-s" [disabled]="!canEdit()" [class]="g[sx.k].includes(c) ? 'border-accent bg-accent-deep/30 text-text-primary' : 'border-line-subtle text-text-secondary hover:border-line-strong'" [attr.aria-pressed]="g[sx.k].includes(c)" (click)="alternarCatGrupo(g, sx.k, c)">{{ cat(c) }}</button>
+                    }
+                  </div>
+                }
+                <input grInput [(ngModel)]="g.nota" maxlength="120" placeholder="Nota (p. ej. reparto pendiente de confirmar)" aria-label="Nota del grupo" [disabled]="!canEdit()" />
+                @if (canEdit()) {
+                  <div class="flex justify-end gap-2">
+                    <button grButton variant="ghost" size="s" icon="trash" (click)="borrarGrupo(g)">{{ g.id ? 'Borrar' : 'Descartar' }}</button>
+                    <button grButton variant="secondary" size="s" [loading]="guardando()" [disabled]="!g.F.length && !g.M.length" (click)="guardarGrupo(g)">{{ g.id ? 'Guardar grupo' : 'Crear grupo' }}</button>
+                  </div>
+                }
+              </div>
+            }
+            @if (canEdit()) { <button grButton variant="ghost" size="s" icon="plus" class="self-start" [disabled]="!sEdit.nivel" (click)="nuevoGrupo()">Añadir grupo</button> }
+          </section>
         </div>
       }
       @if (canEdit()) {
@@ -579,6 +623,8 @@ export class HorariosPage {
   protected sEdit: { dia: string; inicio: string; duracionMin: number; pesajeInicio: string; pesajeFin: string; sexo: 'F' | 'M'; categorias: string[]; nivel: string } =
     { dia: '', inicio: '', duracionMin: 0, pesajeInicio: '', pesajeFin: '', sexo: 'F', categorias: [], nivel: '' };
   protected readonly categoriasSexo = CATEGORIAS_SEXO;
+  protected readonly sexosGrupo = [{ k: 'F' as const, l: 'Mujeres' }, { k: 'M' as const, l: 'Hombres' }];
+  protected gEdit: GrupoEdit[] = [];
   private sIni = { sexo: 'F', categorias: '' };
   protected dEditDia = { fecha: '', inicio: '', fin: '', puertas: '', pausaInicio: '', pausaFin: '' };
   protected notas = '';
@@ -924,7 +970,48 @@ export class HorariosPage {
     const categorias = CATEGORIAS_SEXO[sexo].filter((c) => propias.includes(c));
     this.sIni = { sexo, categorias: categorias.join() };
     this.sEdit = { dia: s.dia, inicio: hora(s.inicio), duracionMin: s.duracionMin, pesajeInicio: hora(s.pesajeInicio), pesajeFin: hora(s.pesajeFin), sexo, categorias, nivel: s.prueba ?? '' };
+    this.cargarGrupos(s);
     this.sesionOpen.set(true);
+  }
+
+  // ---- groups (athletes assigned automatically by level, sex and class) ----
+  private cargarGrupos(s: Sesion): void {
+    this.gEdit = (s.grupos ?? []).map((g) => ({ key: g.id, id: g.id, numero: g.numero, atletas: g.atletas.length, F: [...g.femenino], M: [...g.masculino], nota: g.nota }));
+  }
+  /** After a change: the drawer shows the session as the server returned it (new numbers and athletes). */
+  private refrescarGrupos(): void {
+    const s = this.raw()?.sesiones.find((x) => x.id === this.sSel()?.id);
+    if (s) {
+      this.sSel.set(s);
+      this.cargarGrupos(s);
+    }
+  }
+  protected lineaGrupo(g: Grupo): string {
+    return [g.femenino.length ? 'Mujeres ' + g.femenino.join(', ') : '', g.masculino.length ? 'Hombres ' + g.masculino.join(', ') : '', g.nota].filter(Boolean).join(' · ');
+  }
+  protected alternarCatGrupo(g: GrupoEdit, sx: 'F' | 'M', c: string): void {
+    const cs = g[sx].includes(c) ? g[sx].filter((x) => x !== c) : [...g[sx], c];
+    g[sx] = CATEGORIAS_SEXO[sx].filter((x) => cs.includes(x));
+  }
+  protected nuevoGrupo(): void {
+    this.gEdit = [...this.gEdit, { key: 'n' + Date.now(), id: '', numero: 0, atletas: 0, F: [], M: [], nota: '' }];
+  }
+  protected async guardarGrupo(g: GrupoEdit): Promise<void> {
+    const s = this.sSel();
+    if (!s) return;
+    const body = { femenino: g.F, masculino: g.M, nota: g.nota.trim() };
+    if (await this.run(() => (g.id ? this.api.editarGrupo(this.cid(), g.id, body) : this.api.crearGrupo(this.cid(), s.id, body)), g.id ? 'Grupo guardado · atletas reasignados' : 'Grupo creado · atletas asignados')) this.refrescarGrupos();
+  }
+  protected async borrarGrupo(g: GrupoEdit): Promise<void> {
+    if (!g.id) {
+      this.gEdit = this.gEdit.filter((x) => x !== g);
+      return;
+    }
+    if (!(await this.confirm.ask({ title: `Borrar el grupo ${g.numero}`, text: `Sus ${g.atletas} atletas quedarán sin sesión.`, confirm: 'Borrar', danger: true }))) return;
+    if (await this.run(() => this.api.borrarGrupo(this.cid(), g.id), 'Grupo borrado')) this.refrescarGrupos();
+  }
+  protected async asignarGrupos(): Promise<void> {
+    if (await this.run(() => this.api.asignarGrupos(this.cid()), 'Atletas asignados a sus grupos')) this.refrescarGrupos();
   }
   protected async guardarSesion(): Promise<void> {
     const s = this.sSel();
