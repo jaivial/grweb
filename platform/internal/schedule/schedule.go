@@ -73,6 +73,7 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	s.init(a)
 	s.registerAdmin()
 	s.registerPublicar()
+	s.registerGrupos()
 	s.registerPublic()
 	s.registerInternal()
 	return nil

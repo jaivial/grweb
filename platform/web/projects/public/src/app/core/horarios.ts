@@ -4,6 +4,8 @@ import { firstValueFrom } from 'rxjs';
 import { COMPETITION_SLUG, FalloApi } from './competition';
 
 export interface PubAtleta { slug: string; nombre: string; club: string; divisionNombre: string; sexo: 'F' | 'M'; categoria: string; lote: number }
+/** A group of a session: the weight classes per sex it takes («Grupo 3 · Hombres -105, -120»). */
+export interface PubGrupo { numero: number; femenino: string[]; masculino: string[]; nota?: string }
 /**
  * One time slot of a day (single platform, no flights): start time, sex, the weight categories grouped in it, the
  * EP1/EP2 category and the weigh-in window. `atletas` only holds public profiles; `total` counts everyone.
@@ -11,6 +13,8 @@ export interface PubAtleta { slug: string; nombre: string; club: string; divisio
 export interface PubHorario {
   id: string; titulo: string; sexo: string; /** EP category of the slot as the API sends it («AEP-2», «AEP-3»…). */ ep?: string; inicio: string; fin: string; pesajeInicio: string; pesajeFin: string;
   total: number; atletas: PubAtleta[];
+  /** Number of the session in the event («Sesión 5») and its groups (empty: session without groups). */
+  numero?: number; grupos?: PubGrupo[];
   /** @deprecated there are no flights: only old payloads bring it (still read by /entradas until it drops «el día hora a hora»). */
   codigo: string;
   /** @deprecated live state of the old flights: the schedule no longer shows it (home and /en-directo still read it). */

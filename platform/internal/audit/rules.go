@@ -231,6 +231,8 @@ func resumen(e events.Event) string {
 			return a
 		}
 		return "editó el borrador de los horarios"
+	case "horarios.grupos":
+		return fmt.Sprintf("%s: %v atletas asignados a su grupo, %v sin grupo", str(d["accion"]), d["movidos"], d["quitados"])
 	case "horarios.generados":
 		if d["flights"] != nil { // records before the dates replaced the flights (15-nov)
 			return fmt.Sprintf("generó %v flights para %v atletas", d["flights"], d["atletas"])
