@@ -141,7 +141,8 @@ func asignarGrupos(ctx context.Context, tx pgx.Tx, cid uuid.UUID, ats []atleta) 
 	if err != nil {
 		return res, err
 	}
-	donde := map[string]destino{}
+	// A class may be split over several groups («Grupos 11 y 12 · Hombres -93»): key → its groups in event order.
+	donde := map[string][]destino{}
 	for rows.Next() {
 		var g, sid uuid.UUID
 		var prueba string
@@ -153,8 +154,8 @@ func asignarGrupos(ctx context.Context, tx pgx.Tx, cid uuid.UUID, ats []atleta) 
 		for sexo, cs := range map[string][]string{"F": f, "M": m} {
 			for _, c := range cs {
 				k := prueba + "|" + sexo + "|" + normCat(c)
-				if _, ok := donde[k]; !ok && prueba != "" {
-					donde[k] = destino{g, sid}
+				if prueba != "" {
+					donde[k] = append(donde[k], destino{g, sid})
 				}
 			}
 		}
@@ -183,8 +184,49 @@ func asignarGrupos(ctx context.Context, tx pgx.Tx, cid uuid.UUID, ats []atleta) 
 	if err := rows.Err(); err != nil {
 		return res, err
 	}
+	// Athletes of a split class are shared out in equal consecutive blocks by expected total (lowest first), so the
+	// result is the same on every run.
+	porClave := map[string][]atleta{}
+	for _, a := range ats {
+		k := a.Prueba + "|" + a.Sexo + "|" + normCat(a.Categoria)
+		if len(donde[k]) > 1 {
+			porClave[k] = append(porClave[k], a)
+		}
+	}
+	reparto := map[uuid.UUID]destino{}
+	for k, as := range porClave {
+		slices.SortStableFunc(as, func(x, y atleta) int {
+			tx, ty := -1.0, -1.0
+			if x.TotalPrevisto != nil {
+				tx = *x.TotalPrevisto
+			}
+			if y.TotalPrevisto != nil {
+				ty = *y.TotalPrevisto
+			}
+			if tx != ty {
+				if tx < ty {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(x.ID.String(), y.ID.String())
+		})
+		ds := donde[k]
+		bloque := (len(as) + len(ds) - 1) / len(ds)
+		for i, a := range as {
+			reparto[a.ID] = ds[min(i/bloque, len(ds)-1)]
+		}
+	}
 	for i, a := range ats {
-		d, ok := donde[a.Prueba+"|"+a.Sexo+"|"+normCat(a.Categoria)]
+		ds := donde[a.Prueba+"|"+a.Sexo+"|"+normCat(a.Categoria)]
+		ok := len(ds) > 0
+		var d destino
+		if ok {
+			d = ds[0]
+			if r, partido := reparto[a.ID]; partido {
+				d = r
+			}
+		}
 		p, estaba := ahora[a.ID]
 		switch {
 		case ok && estaba && p.sesion == d.sesion && p.grupo != nil && *p.grupo == d.grupo:
@@ -213,8 +255,9 @@ func asignarGrupos(ctx context.Context, tx pgx.Tx, cid uuid.UUID, ats []atleta) 
 	return res, err
 }
 
-// validarGrupo checks the session has an AEP level and no class of the group is already in another group of that level.
-func validarGrupo(ctx context.Context, tx pgx.Tx, cid, sesion uuid.UUID, excluir uuid.UUID, f, m []string) error {
+// validarGrupo checks the group has classes and its session an AEP level. A class may be in several groups of the
+// same level: its athletes are then split between them (Grupos 11 y 12 · Hombres -93).
+func validarGrupo(ctx context.Context, tx pgx.Tx, cid, sesion uuid.UUID, f, m []string) error {
 	if len(f)+len(m) == 0 {
 		return problem.Unprocessable("GRUPO_SIN_CATEGORIAS", "Elige al menos una categoría de peso para el grupo.")
 	}
@@ -228,29 +271,7 @@ func validarGrupo(ctx context.Context, tx pgx.Tx, cid, sesion uuid.UUID, excluir
 	if prueba == "" {
 		return problem.Unprocessable("SESION_SIN_NIVEL", "Pon primero el nivel de la sesión (AEP-2 o AEP-3): los atletas se asignan por nivel, sexo y categoría.")
 	}
-	rows, err := tx.Query(ctx, `SELECT g.categorias_f, g.categorias_m FROM grupos g JOIN sesiones s ON s.id = g.sesion_id
-		WHERE g.competition_id = $1 AND s.prueba = $2 AND g.id <> $3`, cid, prueba, excluir)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var of, om []string
-		if err := rows.Scan(&of, &om); err != nil {
-			return err
-		}
-		for _, c := range f {
-			if slices.Contains(of, c) {
-				return problem.Conflict("CATEGORIA_EN_OTRO_GRUPO", fmt.Sprintf("Mujeres %s ya está en otro grupo de %s.", c, nombrePrueba(prueba)))
-			}
-		}
-		for _, c := range m {
-			if slices.Contains(om, c) {
-				return problem.Conflict("CATEGORIA_EN_OTRO_GRUPO", fmt.Sprintf("Hombres %s ya está en otro grupo de %s.", c, nombrePrueba(prueba)))
-			}
-		}
-	}
-	return rows.Err()
+	return nil
 }
 
 // cambioGrupos runs a group mutation plus the automatic assignment in one draft change, and streams
@@ -331,7 +352,7 @@ func (s *Svc) registerGrupos() {
 				return nil, err
 			}
 			err = s.cambioGrupos(ctx, in.CID, in.IfMatch, "creó un grupo", func(tx pgx.Tx) error {
-				if err := validarGrupo(ctx, tx, in.CID, in.ID, uuid.Nil, f, m); err != nil {
+				if err := validarGrupo(ctx, tx, in.CID, in.ID, f, m); err != nil {
 					return err
 				}
 				_, err := tx.Exec(ctx, `INSERT INTO grupos (id, competition_id, sesion_id, orden, categorias_f, categorias_m, nota)
@@ -372,7 +393,7 @@ func (s *Svc) registerGrupos() {
 					}
 					return err
 				}
-				if err := validarGrupo(ctx, tx, in.CID, sid, in.GID, f, m); err != nil {
+				if err := validarGrupo(ctx, tx, in.CID, sid, f, m); err != nil {
 					return err
 				}
 				_, err := tx.Exec(ctx, `UPDATE grupos SET categorias_f = $3, categorias_m = $4, nota = $5, updated_at = now() WHERE competition_id = $1 AND id = $2`,
