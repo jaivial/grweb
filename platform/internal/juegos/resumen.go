@@ -58,14 +58,14 @@ type resumenPorra struct {
 	Participantes    int         `json:"participantes"`
 	MercadosAbiertos int         `json:"mercadosAbiertos"`
 	// CierreAt is the close of the bets of the jornada (its «hora de cierre», backoffice juegos/config); null if unset.
-	CierreAt   *time.Time       `json:"cierreAt"`
-	Destacado  *destacadoPorra  `json:"destacado"`
-	Top3       []atletaApostado `json:"top3" doc:"Los 3 atletas con más monedas apostadas en la jornada"`
+	CierreAt  *time.Time       `json:"cierreAt"`
+	Destacado *destacadoPorra  `json:"destacado"`
+	Top3      []atletaApostado `json:"top3" doc:"Los 3 atletas con más monedas apostadas en la jornada"`
 	// TopCategoria and TopGL are the call to action of the home: the most backed athletes of all the days together
 	// (absolute values, every level and sex) in the weight class winner markets and in the IPF GL markets.
 	TopCategoria []atletaApostado `json:"topCategoria" doc:"Los 3 más apostados a ganador de categoría de peso, todas las jornadas"`
 	TopGL        []atletaApostado `json:"topGl" doc:"Los 3 más apostados a mejor IPF GL, todas las jornadas"`
-	ServerTime time.Time        `json:"serverTime"`
+	ServerTime   time.Time        `json:"serverTime"`
 }
 
 // atletaApostado is one athlete of the home top 3 and the coins bet on them in the jornada.
