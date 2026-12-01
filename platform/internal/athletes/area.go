@@ -23,6 +23,7 @@ import (
 	"github.com/jaivial/grweb/platform/pkg/auth"
 	"github.com/jaivial/grweb/platform/pkg/compref"
 	"github.com/jaivial/grweb/platform/pkg/db"
+	"github.com/jaivial/grweb/platform/pkg/fanauth"
 	"github.com/jaivial/grweb/platform/pkg/httpx"
 	"github.com/jaivial/grweb/platform/pkg/imagen"
 	"github.com/jaivial/grweb/platform/pkg/pagos"
@@ -318,6 +319,41 @@ func (s *Svc) registerArea() {
 			}
 			o.Status = http.StatusOK
 			o.Body.Nombre = r.Nombre
+			return o, nil
+		})
+
+	// The athlete area and the games (porra, fantasy, chat) use different cookies: an athlete signed in to the area
+	// gets here the directo session (grcup_fan) of the fan account linked to them, so the games don't ask to sign in
+	// again. 204 without an area session or a linked account (the web then shows its own login).
+	type fanSesionOut struct {
+		Status    int
+		SetCookie []http.Cookie `header:"Set-Cookie"`
+	}
+	huma.Register(api, huma.Operation{OperationID: "area-fan-sesion", Method: http.MethodPost, Path: base + "/fan-sesion", Summary: "Sesión de directo desde la sesión de área (204 sin cuenta vinculada)", Tags: tagArea},
+		func(ctx context.Context, in *cookieIn) (*fanSesionOut, error) {
+			o := &fanSesionOut{Status: http.StatusNoContent}
+			if in.Session == "" {
+				return o, nil
+			}
+			r, err := s.session(ctx, in.Session)
+			if err != nil {
+				return o, nil
+			}
+			f := fanauth.Fan{CompetitionID: r.CompetitionID, AtletaID: r.ID, Verificado: true}
+			err = s.a.DB.QueryRow(ctx, `SELECT id, tipo, alias::text, version FROM fans
+				WHERE competition_id = $1 AND atleta_id = $2 AND (baneado_hasta IS NULL OR baneado_hasta <= now())
+				ORDER BY created_at LIMIT 1`, r.CompetitionID, r.ID).Scan(&f.ID, &f.Tipo, &f.Alias, &f.Ver)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return o, nil
+			} else if err != nil {
+				return nil, err
+			}
+			tok, err := fanauth.Sign(s.fans.Key, f)
+			if err != nil {
+				return nil, err
+			}
+			o.Status = http.StatusOK
+			o.SetCookie = []http.Cookie{*fanauth.SessionCookie(tok, int(fanauth.TTL.Seconds()), s.cookieSecure)}
 			return o, nil
 		})
 
