@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
  * de premios, podio y fila de clasificación.
  */
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { GrButton, GrDigitRoll, GrIcon, GrSelect } from '@grcup/ui';
 import { FanSession } from '../../core/fan';
@@ -34,6 +35,7 @@ const T = {
     apostarPor: 'Apostar por ',
     cuotaAria: (n: string, c: string, p: number) => `${n}, cuota ${c}, ${p} % del bote`,
     sinCambio: '= sin cambio',
+    verPerfil: (n: string) => 'Ver perfil de ' + n,
     apostado: 'Apostado',
     monedas: 'monedas',
     cuotas: 'Cuotas',
@@ -123,6 +125,7 @@ const T = {
     apostarPor: 'Bet on ',
     cuotaAria: (n: string, c: string, p: number) => `${n}, odds ${c}, ${p}% of the pot`,
     sinCambio: '= no change',
+    verPerfil: (n: string) => 'View profile of ' + n,
     apostado: 'Staked',
     monedas: 'coins',
     cuotas: 'Odds',
@@ -401,34 +404,72 @@ export class GrupoChips<T extends string = string> {
 }
 
 /**
+ * Avatar redondo de un atleta: su foto pública si la tiene (y carga) y, si no, sus iniciales. El tamaño, borde y
+ * colores los pone quien lo usa con `class`.
+ */
+@Component({
+  selector: 'gr-avatar-atleta',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex shrink-0 items-center justify-center overflow-hidden rounded-full', 'aria-hidden': 'true' },
+  template: `@if (src(); as f) { <img [src]="f" alt="" class="size-full object-cover" loading="lazy" decoding="async" (error)="rota.set(f)" /> } @else { {{ ini() }} }`,
+})
+export class GrAvatarAtleta {
+  readonly nombre = input<string | null | undefined>('');
+  readonly foto = input<string | null | undefined>('');
+  /** La URL que no cargó (vuelve a las iniciales). */
+  protected readonly rota = signal('');
+  protected readonly src = computed(() => {
+    const f = this.foto() || '';
+    return f && f !== this.rota() ? f : '';
+  });
+  protected readonly ini = computed(() => iniciales(this.nombre()));
+}
+
+/**
  * Una opción del mercado (Figma «Odds row»): el atleta, la barra del % apostado y el botón de cuota. Toda la fila es
  * pulsable (abre el boleto con ese atleta); la favorita lleva la cuota en rojo de marca.
  */
 @Component({
   selector: 'gr-odds-row',
-  imports: [GrDigitRoll],
+  imports: [NgTemplateOutlet, GrDigitRoll, GrIcon, GrAvatarAtleta],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block w-full' },
   template: `
-    <button type="button" class="group mx-auto flex w-full max-w-[336px] flex-col gap-2 rounded-md pt-1.5 pb-2 text-left transition-[transform,background-color] duration-100 enabled:active:scale-[.98] enabled:active:bg-white/5 disabled:cursor-default max-md:max-w-none motion-reduce:enabled:active:scale-100" [disabled]="!activo()" (click)="elegir.emit()"
-      [attr.aria-label]="(activo() ? t().apostarPor : '') + t().cuotaAria(opcion().nombre, cuotaTxt(), apostado())">
+    <ng-template #fila>
       <span class="flex w-full items-center gap-3">
-        <span class="flex size-9 shrink-0 items-center justify-center rounded-full border font-display text-[0.8125rem] tracking-[0.1em]"
-          [class]="lider() ? 'border-accent bg-accent-deep text-accent-text' : 'border-line-strong bg-bg-raised text-text-secondary'">{{ ini() }}</span>
+        <gr-avatar-atleta class="size-9 border font-display text-[0.8125rem] tracking-[0.1em]" [nombre]="opcion().nombre" [foto]="opcion().fotoUrl"
+          [class]="lider() ? 'border-accent bg-accent-deep text-accent-text' : 'border-line-strong bg-bg-raised text-text-secondary'" />
         <span class="flex min-w-0 flex-1 flex-col gap-0.5">
           <span class="truncate text-body-s text-text-primary">{{ opcion().nombre }}</span>
-          <span class="truncate text-body-xs text-text-secondary">@if (mostrarSub()) {{{ opcion().sexoTxt }}@if (opcion().categoria) { · {{ opcion().categoria }}}}</span>
+          @if (mostrarSub()) { <span class="truncate text-body-xs text-text-secondary">{{ opcion().sexoTxt }}@if (opcion().categoria) { · {{ opcion().categoria }}}</span> }
         </span>
-        <span class="flex shrink-0 flex-col items-center rounded-sm border px-3 py-1 font-mono tabular-nums transition-colors"
-          [class]="lider() && cuotaNum() > 0 ? 'border-accent bg-accent-deep text-white group-enabled:group-hover:bg-accent-deep/80' : cuotaNum() > 0 ? 'border-line-strong bg-bg-raised text-text-primary group-enabled:group-hover:border-text-muted' : 'border-line-subtle bg-bg-surface text-text-muted'">
-          <gr-digit-roll class="text-[1rem] leading-[1.375rem] font-bold" [texto]="cuotaTxt()" [valor]="cuotaNum()" />
-          <span class="text-[0.6875rem] leading-[0.875rem] font-semibold whitespace-nowrap" [class]="delta() > 0 ? 'text-success' : delta() < 0 ? 'text-[#f87171]' : 'text-text-secondary'">{{ deltaTxt() }}</span>
-        </span>
+        @if (compacto()) {
+          <button type="button" class="-my-1 flex size-11 shrink-0 items-center justify-center rounded-full text-text-tertiary hover:text-text-primary" [attr.aria-label]="t().verPerfil(opcion().nombre)" (click)="info.emit()"><gr-icon name="info" [size]="18" /></button>
+          <span class="flex w-[4.5rem] shrink-0 items-center justify-center rounded-sm border px-1.5 py-0.5 font-mono tabular-nums transition-colors" [attr.aria-label]="t().cuotaAria(opcion().nombre, cuotaTxt(), apostado())"
+            [class]="lider() && cuotaNum() > 0 ? 'border-accent bg-accent-deep text-white' : cuotaNum() > 0 ? 'border-line-strong bg-bg-raised text-text-primary' : 'border-line-subtle bg-bg-surface text-text-muted'">
+            <gr-digit-roll class="text-[0.8125rem] leading-[1.125rem] font-bold" [texto]="cuotaTxt()" [valor]="cuotaNum()" />
+          </span>
+        } @else {
+          <span class="flex shrink-0 flex-col items-center rounded-sm border px-3 py-1 font-mono tabular-nums transition-colors"
+            [class]="lider() && cuotaNum() > 0 ? 'border-accent bg-accent-deep text-white group-enabled:group-hover:bg-accent-deep/80' : cuotaNum() > 0 ? 'border-line-strong bg-bg-raised text-text-primary group-enabled:group-hover:border-text-muted' : 'border-line-subtle bg-bg-surface text-text-muted'">
+            <gr-digit-roll class="text-[1rem] leading-[1.375rem] font-bold" [texto]="cuotaTxt()" [valor]="cuotaNum()" />
+            <span class="text-[0.6875rem] leading-[0.875rem] font-semibold whitespace-nowrap" [class]="delta() > 0 ? 'text-success' : delta() < 0 ? 'text-[#f87171]' : 'text-text-secondary'">{{ deltaTxt() }}</span>
+          </span>
+        }
       </span>
       <span class="block h-1 w-full overflow-hidden rounded-pill bg-bg-raised" aria-hidden="true">
         <span class="block h-full rounded-pill transition-[width] duration-500 motion-reduce:transition-none" [class]="lider() ? 'bg-accent' : 'bg-text-muted'" [style.width.%]="apostado()"></span>
       </span>
-    </button>
+    </ng-template>
+    @if (compacto()) {
+      <!-- resumen en vivo: solo consulta; el botón de info abre el perfil del atleta -->
+      <div class="mx-auto flex w-full max-w-[336px] flex-col gap-2 pt-1.5 pb-2 max-md:max-w-none"><ng-container [ngTemplateOutlet]="fila" /></div>
+    } @else {
+      <button type="button" class="group mx-auto flex w-full max-w-[336px] flex-col gap-2 rounded-md pt-1.5 pb-2 text-left transition-[transform,background-color] duration-100 enabled:active:scale-[.98] enabled:active:bg-white/5 disabled:cursor-default max-md:max-w-none motion-reduce:enabled:active:scale-100" [disabled]="!activo()" (click)="elegir.emit()"
+        [attr.aria-label]="(activo() ? t().apostarPor : '') + t().cuotaAria(opcion().nombre, cuotaTxt(), apostado())">
+        <ng-container [ngTemplateOutlet]="fila" />
+      </button>
+    }
   `,
 })
 export class OddsRow {
@@ -441,11 +482,14 @@ export class OddsRow {
   readonly mostrarSub = input(true);
   /** Se puede apostar (mercado abierto y jornada en juego). */
   readonly activo = input(true);
+  /** Resumen en vivo (/porra «En vivo» y el directo): cuota pequeña, sin «cambio» y con el botón de info. */
+  readonly compacto = input(false);
   readonly elegir = output<void>();
+  /** Info del atleta (solo en compacto): abre su perfil. */
+  readonly info = output<void>();
   protected readonly i18n = inject(I18n);
   protected readonly t = this.i18n.dict(T);
 
-  protected readonly ini = computed(() => iniciales(this.opcion().nombre));
   protected readonly cuotaNum = computed(() => {
     const o = this.opcion();
     if (o.cuota && o.cuota > 0) return o.cuota;
@@ -598,7 +642,7 @@ export class MarketCard {
 /** El boleto de apuesta (Figma «Bet slip»): un ticket con la selección, el importe, lo que cobrarías y la confirmación. */
 @Component({
   selector: 'gr-boleto-apuesta',
-  imports: [RouterLink, LocPipe, FormsModule, GrButton, GrIcon, GrSelect, AvisoJuegos],
+  imports: [RouterLink, LocPipe, FormsModule, GrButton, GrIcon, GrSelect, AvisoJuegos, GrAvatarAtleta],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'contents', '(document:keydown.escape)': 'cerrar.emit()' },
   // UX5-R1-3: entrada como sheet iOS (300 ms) con fundido del velo; sin movimiento con reduced motion
@@ -623,7 +667,7 @@ export class MarketCard {
           </div>
           @if (elegido(); as e) {
             <p class="flex items-center gap-3 rounded-md border border-accent/50 bg-bg-card px-3 py-2.5">
-              <span class="flex size-9 shrink-0 items-center justify-center rounded-full border border-accent/60 bg-accent-deep/60 font-display text-[0.8125rem] text-accent-text italic">{{ ini() }}</span>
+              <gr-avatar-atleta class="size-9 border border-accent/60 bg-accent-deep/60 font-display text-[0.8125rem] text-accent-text italic" [nombre]="e.nombre" [foto]="e.fotoUrl" />
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-label-s">{{ e.nombre }}</span>
                 <span class="block truncate text-body-xs text-text-tertiary">{{ subtitulo() }}</span>
@@ -756,7 +800,6 @@ export class BoletoApuesta {
     return a > 0 ? (this.mercado().bote + extra) / a : 0;
   });
   protected readonly cuotaTxt = computed(() => (this.cuotaSel() > 0 ? cuota(this.cuotaSel()) : '—'));
-  protected readonly ini = computed(() => iniciales(this.elegido()?.nombre));
   protected readonly subtitulo = computed(() => {
     const o = this.elegido();
     return o ? `${o.sexoTxt} · ${o.categoria}` : '';
