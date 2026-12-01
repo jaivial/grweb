@@ -351,6 +351,8 @@ func (s *Svc) numeroInstancia(ctx context.Context, cid uuid.UUID) string {
 // guardarEstadoInstancia records the state of the instance and when it opened (the row is created if the organiser
 // configured the integration by hand instead of creating the instance from here).
 func (s *Svc) guardarEstadoInstancia(ctx context.Context, cid uuid.UUID, instancia, estado, numero string) {
+	var antes string
+	_ = s.a.DB.QueryRow(ctx, `SELECT estado FROM whatsapp_instancia WHERE competition_id = $1`, cid).Scan(&antes)
 	_, _ = s.a.DB.Exec(ctx, `INSERT INTO whatsapp_instancia (competition_id, instancia, estado, numero, conectado_desde)
 		VALUES ($1,$2,$3,$4, CASE WHEN $3 = 'conectado' THEN now() ELSE NULL END)
 		ON CONFLICT (competition_id) DO UPDATE SET
@@ -361,6 +363,18 @@ func (s *Svc) guardarEstadoInstancia(ctx context.Context, cid uuid.UUID, instanc
 			WHEN EXCLUDED.estado = 'conectado' THEN COALESCE(whatsapp_instancia.conectado_desde, now())
 			ELSE whatsapp_instancia.conectado_desde END,
 		updated_at = now()`, cid, instancia, estado, numero)
+	if estado == "conectado" {
+		// A number linked again starts its warm-up from 30 messages a day. A repeated «open» does not reset it.
+		if antes != "conectado" {
+			inst := instancia
+			if inst == "" {
+				inst = s.instanciaNombrePropio(ctx, cid)
+			}
+			s.calentar(ctx, remitenteWA(waCfg{Instancia: inst}, cid))
+		}
+		// The pause keys may outlive the reconnection: release them and spread the queue as soon as Evo says «open».
+		s.waReanudar(ctx, cid)
+	}
 }
 
 // estadoAdmin reads the state of the service and the state of the session.
@@ -375,6 +389,23 @@ func (s *Svc) waEvento(ctx context.Context, cid uuid.UUID, tipo string, data map
 func (s *Svc) waDesconectado(ctx context.Context, cid uuid.UUID, instancia string) error {
 	_, _ = s.a.DB.Exec(ctx, `UPDATE whatsapp_instancia SET estado = 'desconectado', updated_at = now() WHERE competition_id = $1`, cid)
 	return s.waEvento(ctx, cid, "whatsapp.desconectado", map[string]any{"instancia": instancia})
+}
+
+// waReanudar releases the pause of the WhatsApp channel when the number is linked again and spreads the messages that
+// were waiting for it. The real pace is still the number's turn (ritmo.go); this only stops every queued message from
+// waking at the same second and makes the queue's «sale en» estimate honest. It does nothing when there is no pause.
+func (s *Svc) waReanudar(ctx context.Context, cid uuid.UUID) {
+	caido := s.a.Keys.Of("messaging", "canal-caido", cid.String(), "whatsapp")
+	pausas := s.a.Keys.Of("messaging", "canal-pausas", cid.String(), "whatsapp")
+	if n, err := s.a.Redis.Exists(ctx, caido, pausas).Result(); err == nil && n == 0 {
+		return
+	}
+	s.a.Redis.Del(ctx, caido, pausas)
+	movidos := s.reprogramarPausados(ctx, cid, "whatsapp", (waIntervaloMin+waIntervaloMax)/2,
+		pausaCanalWA+"%", "%esperan en la cola y salen solos al volver%", "WhatsApp (evo-weai) no disponible:%", "WhatsApp no disponible:%")
+	if movidos > 0 {
+		s.a.Log.Info("cola de WhatsApp reanudada", "competicion", cid.String(), "mensajes", movidos)
+	}
 }
 
 func (s *Svc) estadoAdmin(ctx context.Context, cid uuid.UUID) WAEstadoAdmin {
@@ -437,6 +468,16 @@ func (s *Svc) estadoAdmin(ctx context.Context, cid uuid.UUID) WAEstadoAdmin {
 	var desde time.Time
 	if err := s.a.DB.QueryRow(ctx, `SELECT conectado_desde FROM whatsapp_instancia WHERE competition_id = $1`, cid).Scan(&desde); err == nil {
 		out.ConectadoDesde = &desde
+	}
+	if out.Estado == "conectado" {
+		// Safety net: the webhook may have been lost and the stored state left in «conectando». Reconcile it here and
+		// release any pause that outlived the reconnection.
+		var antes string
+		if err := s.a.DB.QueryRow(ctx, `SELECT estado FROM whatsapp_instancia WHERE competition_id = $1`, cid).Scan(&antes); err != nil || antes != "conectado" {
+			s.guardarEstadoInstancia(ctx, cid, instancia, "conectado", out.Numero)
+		} else {
+			s.waReanudar(ctx, cid)
+		}
 	}
 	return out
 }
