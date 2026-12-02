@@ -41,6 +41,29 @@ func (s *Svc) pesar(ctx context.Context, cid, id uuid.UUID, b PesajeIn, por stri
 	return ok, sug, err
 }
 
+// pesoMesa writes the bodyweight entered on the OpenLifter desk (Weigh-ins › Bodyweight) over the athlete's weight,
+// with the racks and openers it brings. It is a plain overwrite of the value: no weigh-in result («ok», «fuera de
+// categoría») nor «pesado por» mark, which belong to the backoffice weigh-in.
+func (s *Svc) pesoMesa(ctx context.Context, cid, id uuid.UUID, b PesajeIn, por string) (ok bool, sug string, err error) {
+	err = s.change(ctx, cid, "athletes.pesaje_registrado", map[string]any{"id": id, "peso": b.Peso}, func(tx pgx.Tx) error {
+		r, err := s.lock(ctx, tx, cid, id, "")
+		if err != nil {
+			return err
+		}
+		if r.Estado != "confirmado" {
+			return problem.Conflict("NO_CONFIRMADO", "Solo se pesa a atletas confirmados.")
+		}
+		ok, sug = CheckPesaje(r.Sexo, r.Categoria, r.Division, b.Peso)
+		if _, err := tx.Exec(ctx, `UPDATE atletas SET peso_corporal=$2, rack_sq=COALESCE($3, rack_sq), rack_bp=COALESCE(NULLIF($4,''), rack_bp), seguros_bp=COALESCE($5, seguros_bp),
+			intento_sq=COALESCE($6, intento_sq), intento_bp=COALESCE($7, intento_bp), intento_dl=COALESCE($8, intento_dl), version=version+1, updated_at=now() WHERE id=$1`,
+			id, b.Peso, b.RackSQ, b.RackBP, b.SegurosBP, b.Intentos.SQ, b.Intentos.BP, b.Intentos.DL); err != nil {
+			return err
+		}
+		return histPor(ctx, tx, id, por, "Peso corporal", kg(&b.Peso)+" kg")
+	})
+	return ok, sug, err
+}
+
 // Identidad is what the openlifter service needs to match an OpenLifter entry with an athlete (personal data:
 // internal only, never logged).
 type Identidad struct {
@@ -122,7 +145,7 @@ func (s *Svc) registerOpenLifter() {
 			}
 			o := &pesajeOut{}
 			var err error
-			o.Body.CategoriaOk, o.Body.Sugerencia, err = s.pesar(ctx, in.CID, in.ID, in.Body.PesajeIn, por)
+			o.Body.CategoriaOk, o.Body.Sugerencia, err = s.pesoMesa(ctx, in.CID, in.ID, in.Body.PesajeIn, por)
 			return o, err
 		})
 }

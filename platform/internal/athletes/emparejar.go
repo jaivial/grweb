@@ -419,10 +419,15 @@ func (s *Svc) emparejar(ctx context.Context, cid, id uuid.UUID, reintentar bool)
 	} else if elegido != nil {
 		det.Discrepancias = compararPadron(sol, *elegido, anioComp)
 		// Without the model nothing is approved alone, however good the name looks: the team confirms it.
-		if confianza >= empAuto && len(det.Discrepancias) == 0 && origen != "error_ia" {
+		// The roll is the official data: a sure match is applied even when the year, class, division or level differ
+		// (the athlete takes the roll's values, aplicarPadronTx). A different sex is another person: the team decides.
+		if confianza >= empAuto && !bloquea(det.Discrepancias) && origen != "error_ia" {
 			decision = "auto"
 			if det.Motivo == "" {
 				det.Motivo = fmt.Sprintf("Coincidencia automática de la IA (%d %% de confianza).", int(confianza*100+0.5))
+			}
+			if len(det.Discrepancias) > 0 {
+				det.Motivo += " Datos tomados del padrón: " + diferenciasTexto(det.Discrepancias) + "."
 			}
 		} else {
 			// Any other candidate is «parcial»: a proposal the team confirms or discards, never a discarded row.
@@ -685,11 +690,64 @@ func enlazarPadronTx(ctx context.Context, tx pgx.Tx, cid, insc, atleta uuid.UUID
 		WHERE competition_id = $1 AND nivel = $2 AND atleta_id = $3 AND id <> $4`, cid, nivel, atleta, insc); err != nil {
 		return "", nil, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE atletas SET categoria = $3, prueba = $4, version = version + 1, updated_at = now() WHERE competition_id = $1 AND id = $2`,
-		cid, atleta, categoria, nivel); err != nil {
+	cambios, err := aplicarPadronTx(ctx, tx, cid, insc, atleta)
+	if err != nil {
 		return "", nil, err
 	}
-	return nivel, lifter, histPor(ctx, tx, atleta, por, "Enlazado con el padrón AEP", fmt.Sprintf("%s · %s kg", pruebaTexto(nivel), categoria))
+	det := fmt.Sprintf("%s · %s kg", pruebaTexto(nivel), categoria)
+	if len(cambios) > 0 {
+		det += " · del padrón: " + strings.Join(cambios, "; ")
+	}
+	return nivel, lifter, histPor(ctx, tx, atleta, por, "Enlazado con el padrón AEP", det)
+}
+
+// aplicarPadronTx overwrites the athlete with the data of the AEP roll row it is linked to (the roll is the official
+// source): weight class and level always, and name, sex, club, division and birth year when they differ. A name that
+// only differs in accents or case and a master the roll lists as open are kept. It answers the changes («club: A → B»).
+func aplicarPadronTx(ctx context.Context, tx pgx.Tx, cid, insc, atleta uuid.UUID) ([]string, error) {
+	var p struct {
+		nom, ape, sexo, club, div, cat, nivel string
+		anio                                  int
+	}
+	if err := tx.QueryRow(ctx, `SELECT nombre, apellidos, sexo, anio, club, division, categoria, nivel FROM inscripciones_aep WHERE competition_id = $1 AND id = $2`,
+		cid, insc).Scan(&p.nom, &p.ape, &p.sexo, &p.anio, &p.club, &p.div, &p.cat, &p.nivel); err != nil {
+		return nil, err
+	}
+	var a struct {
+		nom, ape, sexo, club, div string
+		fecha                     *time.Time
+	}
+	if err := tx.QueryRow(ctx, `SELECT nombre, apellidos, sexo, club, division, fecha_nacimiento FROM atletas WHERE competition_id = $1 AND id = $2`,
+		cid, atleta).Scan(&a.nom, &a.ape, &a.sexo, &a.club, &a.div, &a.fecha); err != nil {
+		return nil, err
+	}
+	nom, ape, sexo, club, div, fecha := a.nom, a.ape, a.sexo, a.club, a.div, a.fecha
+	var cambios []string
+	pn, pa := strings.TrimSpace(p.nom), strings.TrimSpace(p.ape)
+	if pn != "" && normNombre(a.nom+" "+a.ape) != normNombre(pn+" "+pa) {
+		cambios = append(cambios, fmt.Sprintf("nombre: %s → %s", strings.TrimSpace(a.nom+" "+a.ape), strings.TrimSpace(pn+" "+pa)))
+		nom, ape = pn, pa
+	}
+	if (p.sexo == "M" || p.sexo == "F") && p.sexo != a.sexo {
+		cambios = append(cambios, fmt.Sprintf("sexo: %s → %s", a.sexo, p.sexo))
+		sexo = p.sexo
+	}
+	if pc := strings.TrimSpace(p.club); pc != "" && !strings.EqualFold(pc, strings.TrimSpace(a.club)) {
+		cambios = append(cambios, fmt.Sprintf("club: %s → %s", strings.TrimSpace(a.club), pc))
+		club = pc
+	}
+	if p.div != "" && p.div != a.div && !(p.div == "open" && strings.HasPrefix(a.div, "master")) {
+		cambios = append(cambios, fmt.Sprintf("división: %s → %s", DivisionNombre(a.div), DivisionNombre(p.div)))
+		div = p.div
+	}
+	if a.fecha != nil && p.anio > 1900 && a.fecha.Year() != p.anio {
+		f := time.Date(p.anio, a.fecha.Month(), a.fecha.Day(), 0, 0, 0, 0, time.UTC)
+		cambios = append(cambios, fmt.Sprintf("año de nacimiento: %d → %d", a.fecha.Year(), p.anio))
+		fecha = &f
+	}
+	_, err := tx.Exec(ctx, `UPDATE atletas SET categoria = $3, prueba = $4, nombre = $5, apellidos = $6, sexo = $7, club = $8, division = $9, fecha_nacimiento = $10,
+		version = version + 1, updated_at = now() WHERE competition_id = $1 AND id = $2`, cid, atleta, p.cat, p.nivel, nom, ape, sexo, club, div, fecha)
+	return cambios, err
 }
 
 // vinculoOpenLifter tells the level's desk which entry belongs to the athlete (a failure is only logged: the link in
@@ -915,4 +973,14 @@ func (s *Svc) registerEmparejamiento() {
 			o.Body.Solicitudes = len(ids)
 			return o, nil
 		})
+}
+
+// bloquea: a discrepancy that stops an automatic match (only the sex: the rest is overwritten with the roll).
+func bloquea(d []Discrepancia) bool {
+	for _, x := range d {
+		if x.Campo == "sexo" {
+			return true
+		}
+	}
+	return false
 }
