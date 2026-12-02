@@ -508,6 +508,16 @@ func liquidarMercadoTx(ctx context.Context, tx pgx.Tx, cid uuid.UUID, j jornada,
 		return err
 	}
 	premios := repartoBote(apuestas, ganadores, semillasMercado(ctx, tx, mc.ID))
+	// Nobody backed a winner (or there is no winner): repartoBote gives every stake back, and that is a refund, not
+	// a prize, even when the market has a winner (wallet history and «Mis apuestas»).
+	acierto := false
+	for _, a := range apuestas {
+		for _, g := range ganadores {
+			if a.AtletaID == g {
+				acierto = true
+			}
+		}
+	}
 	// The credits of a transaction always take the wallets in fan_id order (contract §6.3): two liquidations that
 	// run at the same time (the worker and the backoffice) cannot deadlock each other.
 	sort.Slice(premios, func(i, k int) bool {
@@ -520,7 +530,7 @@ func liquidarMercadoTx(ctx context.Context, tx pgx.Tx, cid uuid.UUID, j jornada,
 	})
 	for _, p := range premios {
 		motivo := "premio_porra"
-		if len(ganadores) == 0 {
+		if !acierto {
 			motivo = "devolucion"
 		}
 		if p.Importe <= 0 {
