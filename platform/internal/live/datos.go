@@ -490,8 +490,8 @@ func clasificar(p *plan, t tabla, recs []record, k string, publico bool) Categor
 		}
 		if todos {
 			f.Total = &total
-			if a.PesoCorporal != nil {
-				if g, ok := ipfgl.Puntos(total, *a.PesoCorporal, a.Sexo, false, false); ok {
+			if peso, ok := pesoGL(a); ok {
+				if g, ok := ipfgl.Puntos(total, peso, a.Sexo, false, false); ok {
 					f.GL = &g
 				}
 			}
@@ -549,10 +549,30 @@ func clasificar(p *plan, t tabla, recs []record, k string, publico bool) Categor
 }
 
 func bwOr(a *atleta) float64 {
-	if a == nil || a.PesoCorporal == nil {
+	if a == nil {
 		return 999
 	}
-	return *a.PesoCorporal
+	if peso, ok := pesoGL(a); ok {
+		return peso
+	}
+	return 999
+}
+
+// pesoGL is the bodyweight for IPF GL points and bodyweight tie-breaks: the weigh-in (desk or OpenLifter) or the
+// profile, and without either the weight of the athlete's category («-83» → 83, «+84» → 90, as the porra odds).
+// The bodyweight shown (and printed in the results) stays the real one.
+func pesoGL(a *atleta) (float64, bool) {
+	if a.PesoCorporal != nil && *a.PesoCorporal > 0 {
+		return *a.PesoCorporal, true
+	}
+	f, err := strconv.ParseFloat(strings.Trim(a.Categoria, "+-−kg "), 64)
+	if err != nil || f <= 0 {
+		return 0, false
+	}
+	if strings.Contains(a.Categoria, "+") {
+		f += 6
+	}
+	return f, true
 }
 
 // categorias lists the keys of the categories with athletes in the published schedule, in display order.
