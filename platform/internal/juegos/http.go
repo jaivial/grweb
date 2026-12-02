@@ -127,7 +127,10 @@ type apuestaVista struct {
 	// Devuelto está a true cuando la apuesta recuperó su importe: su atleta salió del mercado (la sync de
 	// opciones se la devolvió, `devuelta_at`), o el bote del mercado volvió a las apuestas (nadie acertó al
 	// ganador o el staff anuló el mercado) (contract §6.2).
-	Devuelto  bool   `json:"devuelto,omitempty"`
+	Devuelto bool `json:"devuelto,omitempty"`
+	// Cobrado: lo que la liquidación abonó por esta apuesta (premio o devolución), del monedero. Es el dato real:
+	// el reparto lleva las cuotas de partida (semillas), que el cliente no puede recalcular.
+	Cobrado   *int64 `json:"cobrado,omitempty"`
 	CreatedAt string `json:"createdAt"`
 }
 
@@ -414,6 +417,8 @@ func (s *Svc) registerPublic() {
 				a.importe, m.estado,
 				(a.devuelta_at IS NOT NULL OR (m.estado = 'liquidado' AND COALESCE((SELECT sum(a2.importe) FROM apuestas a2
 					WHERE a2.mercado_id = m.id AND a2.atleta_id = ANY(m.ganador) AND a2.devuelta_at IS NULL), 0) = 0)),
+				(SELECT sum(mv.importe) FROM movimientos mv WHERE mv.jornada_id = a.jornada_id AND mv.fan_id = a.fan_id AND mv.moneda = 'porra'
+					AND mv.ref = 'premio:' || a.id::text),
 				a.created_at::text
 				FROM apuestas a JOIN mercados m ON m.id = a.mercado_id
 				LEFT JOIN fantasy_atletas fa ON fa.jornada_id = a.jornada_id AND fa.atleta_id = a.atleta_id
@@ -426,7 +431,7 @@ func (s *Svc) registerPublic() {
 			o.Body.Apuestas = []apuestaVista{}
 			for rows.Next() {
 				var v apuestaVista
-				if err := rows.Scan(&v.ID, &v.MercadoID, &v.Mercado, &v.AtletaID, &v.Atleta, &v.Importe, &v.Estado, &v.Devuelto, &v.CreatedAt); err != nil {
+				if err := rows.Scan(&v.ID, &v.MercadoID, &v.Mercado, &v.AtletaID, &v.Atleta, &v.Importe, &v.Estado, &v.Devuelto, &v.Cobrado, &v.CreatedAt); err != nil {
 					return nil, err
 				}
 				o.Body.Apuestas = append(o.Body.Apuestas, v)

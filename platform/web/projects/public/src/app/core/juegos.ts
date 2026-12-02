@@ -126,6 +126,8 @@ export interface Apuesta {
   estado: EstadoMercado;
   /** El bote del mercado volvió a las apuestas: esta apuesta recuperó su importe. */
   devuelto?: boolean;
+  /** Lo que la liquidación abonó por esta apuesta (premio o devolución). */
+  cobrado?: number;
   createdAt: string;
 }
 
