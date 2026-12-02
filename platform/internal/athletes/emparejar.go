@@ -419,10 +419,15 @@ func (s *Svc) emparejar(ctx context.Context, cid, id uuid.UUID, reintentar bool)
 	} else if elegido != nil {
 		det.Discrepancias = compararPadron(sol, *elegido, anioComp)
 		// Without the model nothing is approved alone, however good the name looks: the team confirms it.
-		if confianza >= empAuto && len(det.Discrepancias) == 0 && origen != "error_ia" {
+		// The roll is the official data: a sure match is applied even when the year, class, division or level differ
+		// (the athlete takes the roll's values, aplicarPadronTx). A different sex is another person: the team decides.
+		if confianza >= empAuto && !bloquea(det.Discrepancias) && origen != "error_ia" {
 			decision = "auto"
 			if det.Motivo == "" {
 				det.Motivo = fmt.Sprintf("Coincidencia automática de la IA (%d %% de confianza).", int(confianza*100+0.5))
+			}
+			if len(det.Discrepancias) > 0 {
+				det.Motivo += " Datos tomados del padrón: " + diferenciasTexto(det.Discrepancias) + "."
 			}
 		} else {
 			// Any other candidate is «parcial»: a proposal the team confirms or discards, never a discarded row.
@@ -968,4 +973,14 @@ func (s *Svc) registerEmparejamiento() {
 			o.Body.Solicitudes = len(ids)
 			return o, nil
 		})
+}
+
+// bloquea: a discrepancy that stops an automatic match (only the sex: the rest is overwritten with the roll).
+func bloquea(d []Discrepancia) bool {
+	for _, x := range d {
+		if x.Campo == "sexo" {
+			return true
+		}
+	}
+	return false
 }
