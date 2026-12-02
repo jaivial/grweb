@@ -327,8 +327,9 @@ export class MisApuestasPage {
     if (o.cuota) return o.cuota * a.importe;
     return o.apostado > 0 ? (m.bote / o.apostado) * a.importe : 0;
   }
-  /** Lo cobrado: floor(bote × importe / apostado a los ganadores), el reparto parimutuel del backend. */
+  /** Lo cobrado: lo que la liquidación abonó (backend, con las cuotas de partida); sin ese dato, el reparto sin semillas. */
   protected cobro(a: Apuesta): number {
+    if (a.cobrado != null) return a.cobrado;
     const m = this.mercado(a);
     if (!m) return 0;
     const ganadores = m.opciones.filter((o) => m.ganador?.includes(o.atletaId));
