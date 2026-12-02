@@ -262,7 +262,7 @@ func (s *Svc) registerPublic() {
 			AceptaAviso bool   `json:"aceptaAviso,omitempty" doc:"Casilla sin premarcar (si falta → 422 CONSENTIMIENTO_OBLIGATORIO)"`
 		}
 	}
-	huma.Register(api, huma.Operation{OperationID: "atletas-seguir", Method: http.MethodPost, Path: pub + "/atletas/{aslug}/seguir", Summary: "Avísame cuando compita (sesión de fan o atleta; pide confirmación por email)", Tags: tagPub, DefaultStatus: http.StatusAccepted},
+	huma.Register(api, huma.Operation{OperationID: "atletas-seguir", Method: http.MethodPost, Path: pub + "/atletas/{aslug}/seguir", Summary: "Avísame cuando compita (sesión de fan o atleta; confirmado en el momento)", Tags: tagPub, DefaultStatus: http.StatusAccepted},
 		func(ctx context.Context, in *seguirIn) (*struct{}, error) {
 			c, err := s.comps.Public(ctx, in.Slug)
 			if err != nil {
@@ -290,23 +290,19 @@ func (s *Svc) registerPublic() {
 				return nil, problem.Conflict("NO_SE_PUEDE_SEGUIR", "Este atleta no recibe seguidores.")
 			}
 			e := strings.ToLower(strings.TrimSpace(in.Body.Email))
-			// Double tap / retry: one confirmation email per (athlete, email) per minute; the repeat is a silent 202.
+			// Double tap / retry: one follow per (athlete, email) per minute; the repeat is a silent 202.
 			if r2, _ := ratelimit.Allow(ctx, s.a.Redis, s.a.Keys.Of("rl", "seguir-dup", r.ID.String(), hashToken(e)), 1, time.Minute); !r2.Allowed {
 				return nil, nil
 			}
 			t := randomToken()
 			v, _ := s.legalVigente(ctx, c.ID, "privacidad")
+			// The fan (or athlete) account already consented to the app's emails when it was created: the follow is
+			// confirmed on the spot (no double opt-in email) and the 30-min alerts can start right away.
 			return nil, db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
-				var confirmado bool
-				if err := tx.QueryRow(ctx, `INSERT INTO seguimientos (id, atleta_id, competition_id, email, token_hash, consentimiento_at, legal_version) VALUES ($1,$2,$3,$4,$5,now(),$6)
-					ON CONFLICT (atleta_id, email) DO UPDATE SET token_hash = EXCLUDED.token_hash, baja_at = NULL, consentimiento_at = now(), legal_version = EXCLUDED.legal_version
-					RETURNING confirmado_at IS NOT NULL`, newID(), r.ID, c.ID, e, hashToken(t), v).Scan(&confirmado); err != nil {
-					return err
-				}
-				if confirmado {
-					return nil // already confirmed: nothing to send
-				}
-				return email(ctx, tx, c.ID, e, "seguimiento-confirmar", map[string]string{"atleta": r.nombreCompleto(), "enlace": s.webURL + "/atletas/" + r.Slug + "?aviso=" + t})
+				_, err := tx.Exec(ctx, `INSERT INTO seguimientos (id, atleta_id, competition_id, email, token_hash, consentimiento_at, confirmado_at, legal_version) VALUES ($1,$2,$3,$4,$5,now(),now(),$6)
+					ON CONFLICT (atleta_id, email) DO UPDATE SET token_hash = EXCLUDED.token_hash, baja_at = NULL, consentimiento_at = now(), confirmado_at = COALESCE(seguimientos.confirmado_at, now()), legal_version = EXCLUDED.legal_version`,
+					newID(), r.ID, c.ID, e, hashToken(t), v)
+				return err
 			})
 		})
 
