@@ -662,13 +662,28 @@ func (s *Svc) registerPadron() {
 					if p.Accion == "igual" {
 						continue
 					}
-					if _, err := tx.Exec(ctx, `INSERT INTO inscripciones_aep (id, competition_id, nivel, nombre, apellidos, nombre_norm, sexo, anio, club, division, equipamiento, categoria, total_anterior, fila, importado_por)
+					var insc uuid.UUID
+					var atleta *uuid.UUID
+					if err := tx.QueryRow(ctx, `INSERT INTO inscripciones_aep (id, competition_id, nivel, nombre, apellidos, nombre_norm, sexo, anio, club, division, equipamiento, categoria, total_anterior, fila, importado_por)
 						VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 						ON CONFLICT (competition_id, nivel, nombre_norm, anio) DO UPDATE SET nombre = EXCLUDED.nombre, apellidos = EXCLUDED.apellidos, sexo = EXCLUDED.sexo,
 							club = EXCLUDED.club, division = EXCLUDED.division, equipamiento = EXCLUDED.equipamiento, categoria = EXCLUDED.categoria,
-							total_anterior = EXCLUDED.total_anterior, fila = EXCLUDED.fila, importado_por = EXCLUDED.importado_por, updated_at = now()`,
-						newID(), in.CID, v.Nivel, p.Nombre, p.Apellidos, p.normNombre, p.Sexo, p.Anio, p.Club, p.Division, p.Equipamiento, p.Categoria, p.TotalAnterior, p.Fila, por); err != nil {
+							total_anterior = EXCLUDED.total_anterior, fila = EXCLUDED.fila, importado_por = EXCLUDED.importado_por, updated_at = now()
+						RETURNING id, atleta_id`,
+						newID(), in.CID, v.Nivel, p.Nombre, p.Apellidos, p.normNombre, p.Sexo, p.Anio, p.Club, p.Division, p.Equipamiento, p.Categoria, p.TotalAnterior, p.Fila, por).Scan(&insc, &atleta); err != nil {
 						return err
+					}
+					// a row already linked: the athlete follows the new data of the roll
+					if atleta != nil {
+						cambios, err := aplicarPadronTx(ctx, tx, in.CID, insc, *atleta)
+						if err != nil {
+							return err
+						}
+						if len(cambios) > 0 {
+							if err := histPor(ctx, tx, *atleta, por, "Datos del padrón AEP", strings.Join(cambios, "; ")); err != nil {
+								return err
+							}
+						}
 					}
 				}
 				return nil
