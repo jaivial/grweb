@@ -2,7 +2,9 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, PLATFORM_ID, RESPONSE_INIT, inject, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { firstValueFrom } from 'rxjs';
+import { GrToasts, grDict } from '@grcup/ui';
 import { COMPETITION_SLUG, FalloApi, esNoEncontrado } from './competition';
+import { textoError } from './errores';
 import { FanSession } from './fan';
 import type { Lang } from './i18n';
 
@@ -115,6 +117,12 @@ export class Favoritos {
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly api = inject(AtletasPublic);
   private readonly fan = inject(FanSession);
+  private readonly toasts = inject(GrToasts);
+  /** Toast texts: the service knows the endpoint outcome and the star button is shared by every section. */
+  private readonly t = grDict({
+    es: { exito: 'Seguimiento guardado', exitoD: 'Te avisaremos 30 minutos antes de que compita.', fallo: 'No hemos podido activar el aviso.' },
+    en: { exito: 'Follow saved', exitoD: 'We’ll email you 30 minutes before they lift.', fallo: 'We could not activate the alert.' },
+  });
   readonly slugs = signal<string[]>(this.read());
 
   has(slug: string): boolean { return this.slugs().includes(slug); }
@@ -124,17 +132,21 @@ export class Favoritos {
     if (this.browser) localStorage.setItem('gr-favoritos', JSON.stringify(next));
   }
 
-  /** Star button: unstar locally, or follow (login first when there is no session). */
+  /** Star button: unstar locally, or follow (login first when there is no session). The endpoint confirms on the
+   *  spot (no email) and its outcome comes back as a toast. */
   async seguir(slug: string): Promise<void> {
     if (this.has(slug)) return this.toggle(slug);
     const f = await this.fan.cargar();
     if (!f?.email) return this.pedirAcceso({ accion: 'seguir', slug });
+    const d = this.t();
     try {
       await this.api.seguir(slug, f.email);
+      this.toasts.success(d.exito, d.exitoD);
     } catch (e) {
       const st = (e as { status?: number }).status;
       if (st === 401) { this.fan.sesionPerdida(); return this.pedirAcceso({ accion: 'seguir', slug }); }
-      // 409 (no admite seguidores) / 429: the star stays as a personal schedule on this device.
+      // 409 (no admite seguidores) / 429 / red: the star stays as a personal schedule on this device; the toast tells why there are no alerts.
+      this.toasts.error(textoError(e, d.fallo));
     }
     if (!this.has(slug)) this.toggle(slug);
   }
