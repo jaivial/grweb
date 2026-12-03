@@ -45,16 +45,14 @@ type AsignacionHorario struct {
 // level, sex and weight class. Schedule keeps the date in the profile and queues the notice («Tu horario», email and
 // WhatsApp) when the horarios are published. Best effort: the approval stands even if the assignment cannot be done.
 func (s *Svc) asignaHorario(ctx context.Context, cid, atleta uuid.UUID) {
-	var res struct {
-		Body AsignacionHorario
-	}
+	var res AsignacionHorario // huma answers the body flat (no «body» wrapper)
 	path := "/internal/competiciones/" + cid.String() + "/horarios/asignar/" + atleta.String()
 	if err := s.sched.Do(ctx, http.MethodPost, path, map[string]bool{"avisar": true}, &res); err != nil {
 		s.a.Log.Warn("alta aprobada sin asignar el horario", "atleta", atleta.String(), "err", err)
 		return
 	}
-	s.a.Log.Info("athletes_horario_asignado", "competition_id", cid, "atleta_id", atleta, "asignado", res.Body.Asignado,
-		"grupo", res.Body.Grupo, "sesion", res.Body.Sesion, "nivel", res.Body.Nivel)
+	s.a.Log.Info("athletes_horario_asignado", "competition_id", cid, "atleta_id", atleta, "asignado", res.Asignado,
+		"grupo", res.Grupo, "sesion", res.Sesion, "nivel", res.Nivel)
 }
 
 // registerHorarios: schedule publishes a version → every confirmed athlete gets its date, lot and times (athletes not
