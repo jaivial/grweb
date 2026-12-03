@@ -381,7 +381,10 @@ export class EscanerPage {
   }
 
   protected async cargar(silencioso = false): Promise<void> {
-    if (await this.checkin.cargar(silencioso)) this.empezar();
+    await this.checkin.cargar(silencioso);
+    // A station and a day already chosen (before, or in this session when coming back from a booking) resume the
+    // camera: the picker is for the first time, not for every visit to the scanner.
+    if (!silencioso && this.checkin.puesto() && this.checkin.sesion()) this.empezar();
   }
   protected empezar(): void {
     this.checkin.empezar();
