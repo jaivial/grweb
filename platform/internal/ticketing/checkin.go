@@ -458,8 +458,9 @@ func (s *Svc) registerCheckin() {
 			return o, nil
 		})
 	type buscarIn struct {
-		CID uuid.UUID `path:"cid"`
-		Q   string    `query:"q" minLength:"2" maxLength:"60"`
+		CID    uuid.UUID `path:"cid"`
+		Q      string    `query:"q" minLength:"2" maxLength:"60"`
+		Sesion uuid.UUID `query:"sesion,omitempty" doc:"Día que está entrando el puesto (el «dentro» que se devuelve es el de ese día)"`
 	}
 	type buscarOut struct {
 		Body []Entrada
@@ -478,7 +479,34 @@ func (s *Svc) registerCheckin() {
 			if l == nil {
 				l = []Entrada{}
 			}
-			return &buscarOut{l}, err
+			if err != nil || in.Sesion == uuid.Nil || len(l) == 0 {
+				return &buscarOut{l}, err
+			}
+			// A ticket may cover several days: the door enters one of them, so «dentro» is the day being entered, not
+			// the fullest day (a group that came on Saturday could not be let in on Sunday).
+			ids := make([]uuid.UUID, len(l))
+			for i, e := range l {
+				ids[i] = e.ID
+			}
+			rows, err = s.a.DB.Query(ctx, `SELECT entrada_id, dentro FROM entrada_sesiones WHERE sesion_id = $1 AND entrada_id = ANY($2)`, in.Sesion, ids)
+			if err != nil {
+				return nil, err
+			}
+			dia := map[uuid.UUID]int{}
+			for rows.Next() {
+				var id uuid.UUID
+				var n int
+				if err := rows.Scan(&id, &n); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				dia[id] = n
+			}
+			rows.Close()
+			for i := range l {
+				l[i].Dentro = dia[l[i].ID] // 0 also when the ticket does not cover that day: no places to give
+			}
+			return &buscarOut{l}, nil
 		})
 	type pingIn struct {
 		CID  uuid.UUID `path:"cid"`
