@@ -39,9 +39,9 @@ export class Checkin {
     return `gr-checkin-${k}-${this.cid()}`;
   }
 
-  /** Loads stations, sessions and the compact list; true when a station saved on this device has to be resumed. */
-  async cargar(silencioso = false): Promise<boolean> {
-    if (!this.browser) return false;
+  /** Loads stations, sessions and the compact list (the station and the day saved on this device included). */
+  async cargar(silencioso = false): Promise<void> {
+    if (!this.browser) return;
     this.cola.set(JSON.parse(localStorage.getItem(this.clave('cola')) ?? '[]') as Cola[]);
     const prefs = JSON.parse(localStorage.getItem(this.clave('puesto')) ?? '{}') as { puesto?: string; sesion?: string };
     try {
@@ -56,14 +56,10 @@ export class Checkin {
       else localStorage.removeItem(this.clave('lista'));
       this.online.set(false);
     }
-    if (silencioso) return false;
+    if (silencioso) return;
     if (!this.puesto() && !prefs.puesto) this.puesto.set(this.boot()?.puestos.find((p) => p.tipo !== 'pesaje')?.nombre ?? '');
+    if (!this.puesto() && prefs.puesto) this.puesto.set(prefs.puesto);
     if (!this.sesion()) this.sesion.set(prefs.sesion ?? this.boot()?.actual ?? this.boot()?.sesiones[0]?.id ?? '');
-    if (prefs.puesto && !this.puesto()) {
-      this.puesto.set(prefs.puesto);
-      return true;
-    }
-    return false;
   }
 
   /** Keeps the station and session of this device. */
