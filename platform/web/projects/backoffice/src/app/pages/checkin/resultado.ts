@@ -65,6 +65,8 @@ export class ResultadoCard {
     const x = this.x();
     if (x.registrado && !this.online()) return 'Se validará al volver la red · ' + this.cola() + ' en cola';
     if (x.resultado === 'valida' && !x.registrado) return x.pendientes + (x.pendientes === 1 ? ' persona' : ' personas');
+    // The day is already on the badge: repeating it here reads as a second, different day.
+    if (x.registrado) return x.dentro + ' de ' + x.personas + ' dentro';
     if (x.resultado === 'ya_usada' && x.primera) return 'Entró a las ' + hora(x.primera) + (x.puestoAnterior ? ' · ' + x.puestoAnterior : '');
     return x.mensaje;
   });

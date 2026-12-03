@@ -24,7 +24,7 @@ interface Escaneo {
   template: `
     @let d = det();
     <div class="mx-auto flex max-w-md flex-col gap-4 pb-24 pt-2">
-      <a routerLink="../escaner" class="flex items-center gap-1 self-start text-ui-h4 hover:text-text-secondary"><gr-icon name="chevron-left" [size]="16" />Escáner</a>
+      <a routerLink="../../escaner" class="flex items-center gap-1 self-start text-ui-h4 hover:text-text-secondary"><gr-icon name="chevron-left" [size]="16" />Escáner</a>
       @if (r(); as x) {
         <bo-resultado [x]="x" [(personas)]="personas" [enviando]="enviando()" [online]="checkin.online()" [cola]="checkin.cola().length"
           (confirmar)="confirmar(x, $event)" (siguiente)="volver()" (buscar)="volver()" />
@@ -141,8 +141,9 @@ export class EntradaEscanerPage {
     }
   }
 
-  /** Back to the scanner (the camera is started again there). */
+  /** Back to the scanner (the camera is started again there). This route is `checkin/entrada/:id`, so `..` only drops
+   * the id: two levels up is `checkin`, where the scanner lives. */
   protected volver(): void {
-    void this.router.navigate(['../escaner'], { relativeTo: this.route });
+    void this.router.navigate(['../../escaner'], { relativeTo: this.route });
   }
 }

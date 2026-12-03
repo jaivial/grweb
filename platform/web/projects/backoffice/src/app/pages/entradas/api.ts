@@ -76,7 +76,12 @@ export class EntradasApi {
   bootstrap(cid: string): Promise<Bootstrap> { return firstValueFrom(this.http.get<Bootstrap>(`${this.c(cid)}/bootstrap`)); }
   escanear(cid: string, b: EscaneoIn): Promise<Resultado> { return firstValueFrom(this.http.post<Resultado>(`${this.c(cid)}/escaneos`, b)); }
   lote(cid: string, items: EscaneoIn[]): Promise<{ resultados: Resultado[] }> { return firstValueFrom(this.http.post<{ resultados: Resultado[] }>(`${this.c(cid)}/escaneos/lote`, { items })); }
-  buscar(cid: string, q: string): Promise<Entrada[]> { return firstValueFrom(this.http.get<Entrada[]>(`${this.c(cid)}/buscar`, { params: { q } })); }
+  /** Search by name, email, phone or code; with the station's day, «dentro» is the people inside of that day. */
+  buscar(cid: string, q: string, sesion?: string): Promise<Entrada[]> {
+    let p = new HttpParams().set('q', q);
+    if (sesion) p = p.set('sesion', sesion);
+    return firstValueFrom(this.http.get<Entrada[]>(`${this.c(cid)}/buscar`, { params: p }));
+  }
   ping(cid: string, puesto: string, cola: number): Promise<void> { return firstValueFrom(this.http.post<void>(`${this.c(cid)}/ping`, { puesto, cola })); }
   resumenCheckin(cid: string): Promise<ResumenCheckin> { return firstValueFrom(this.http.get<ResumenCheckin>(`${this.c(cid)}/resumen`)); }
 }

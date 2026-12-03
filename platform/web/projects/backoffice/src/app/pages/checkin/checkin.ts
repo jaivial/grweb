@@ -494,7 +494,7 @@ export class EscanerPage {
     if (v.trim().length < 2) return this.encontrados.set([]);
     this.t = setTimeout(async () => {
       try {
-        this.encontrados.set(await this.api.buscar(this.cid(), v.trim()));
+        this.encontrados.set(await this.api.buscar(this.cid(), v.trim(), this.checkin.sesion()));
       } catch {
         // Offline: search the downloaded list.
         const n = v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
