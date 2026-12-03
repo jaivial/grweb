@@ -10,6 +10,10 @@ import (
 
 var reNegrita = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 
+// maxTextoLargoEmail limita cada texto largo del formulario del email (en la web siguen valiendo 5000): con GET las
+// respuestas van en la URL, y así un formulario normal queda lejos del límite de 16 KB de la línea de petición.
+const maxTextoLargoEmail = 1500
+
 // temaEmail es el tema ya saneado para usarlo en estilos en línea: cada valor es un color válido, un tamaño o una
 // familia conocida (nunca texto libre), así que no puede inyectar CSS.
 type temaEmail struct {
@@ -17,9 +21,11 @@ type temaEmail struct {
 	radio, gap                               int
 }
 
-// CompilarEmailHTML compila el formulario para pegarlo en el email (§6): un <form method="post"> con tablas y estilos
+// CompilarEmailHTML compila el formulario para pegarlo en el email (§6): un <form method="get"> con tablas y estilos
 // en línea (sin JS ni CSS externo), nombres f_<campoId>, colores del tema, el botón de enviar y, debajo, el enlace a la
-// web. Los formularios con archivos son solo web: devuelve "" para ellos. accion y enlace van escapados.
+// web. GET y no POST: las apps de Gmail (iOS) abren la acción como un enlace en el navegador y un POST pierde los
+// campos; con GET viajan en la URL. Los formularios con archivos son solo web: devuelve "" para ellos. accion y enlace
+// van escapados.
 func CompilarEmailHTML(e Esquema, accion, enlace string) string {
 	if SoloWeb(e) {
 		return ""
@@ -35,7 +41,7 @@ func CompilarEmailHTML(e Esquema, accion, enlace string) string {
 		`<tr><td style="padding:12px 0">` +
 		`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:` + t.superficie + `;border-radius:` + strconv.Itoa(t.radio) + `px">` +
 		`<tr><td style="padding:16px 12px;font-family:` + t.fuente + `;font-size:16px;color:` + t.texto + `">`)
-	b.WriteString(`<form action="` + esc(accion) + `" method="post" style="margin:0;padding:0">`)
+	b.WriteString(`<form action="` + esc(accion) + `" method="get" style="margin:0;padding:0">`)
 	if d := strings.TrimSpace(e.Ajustes.Descripcion); d != "" {
 		b.WriteString(`<p style="margin:0 0 ` + strconv.Itoa(t.gap) + `px;font-size:15px;line-height:1.5">` + formato(d) + `</p>`)
 	}
@@ -144,7 +150,8 @@ func controlEmail(c Campo, t temaEmail) string {
 		}
 		return `<input type="number"` + name + ph + attrs + ` style="` + estiloInput(t) + `">`
 	case TipoTextoLargo:
-		return `<textarea` + name + ph + ` rows="4" style="` + estiloInput(t) + `"></textarea>`
+		// Tope en el email: los campos viajan en la URL (GET) y nginx corta la línea de petición a 16 KB.
+		return `<textarea` + name + ph + ` rows="4" maxlength="` + strconv.Itoa(maxTextoLargoEmail) + `" style="` + estiloInput(t) + `"></textarea>`
 	case TipoOpcionUnica:
 		return listaEmail("radio", name, c.Opciones)
 	case TipoCasillas, TipoSeleccionMultiple:

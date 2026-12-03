@@ -187,13 +187,14 @@ func (s *Svc) registerFormulariosPublico() {
 	// Envío desde el cliente de correo: el formulario incrustado (urlencoded, nombres f_<campoId>). Siempre acaba en 303
 	// hacia la web: ?enviado=1, ?revisar=1 si faltan obligatorios, o sin parámetro si el enlace ya no admite cambios.
 	// Algunos clientes (Gmail, por ejemplo) no hacen POST: abren la acción con GET y los campos en la query, así que
-	// el GET también se acepta; un GET sin campos f_ (abrir el enlace, un escáner) solo lleva a la web.
+	// el GET también se acepta. Un GET sin campos f_ es un email antiguo (form POST) abierto desde una app que perdió los
+	// datos, o un escáner: lleva a la web con ?sin_datos=1 para avisar de que no ha llegado nada.
 	envioEmail := func(w http.ResponseWriter, req *http.Request) {
 		ctx := req.Context()
 		tok := req.PathValue("token")
 		web := s.webURL + "/formularios/" + url.PathEscape(tok)
 		if req.Method == http.MethodGet && !tieneCamposEmail(req.URL.Query()) {
-			http.Redirect(w, req, web, http.StatusSeeOther)
+			http.Redirect(w, req, web+"?sin_datos=1", http.StatusSeeOther)
 			return
 		}
 		if perr := s.limitaFormulario(ctx, "email", tok, 20, time.Hour); perr != nil {
