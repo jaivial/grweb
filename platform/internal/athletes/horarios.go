@@ -36,15 +36,16 @@ type Asignacion struct {
 // pending, and not told it twice.
 const huellaSinHorario = "sin"
 
-// huellaHorario is the schedule of an athlete as one string: day, start and weigh-in times, session, AEP level and
-// group. It is stored when the notice is queued, so a publication only tells an athlete whose schedule changed. The lot
-// is left out on purpose: it is renumbered when another athlete joins the queue, which is not worth a notice.
+// huellaHorario is the schedule of an athlete as one string: day, start and weigh-in times, AEP level and group. It is
+// stored when the notice is queued, so a publication only tells an athlete whose schedule changed. Two things are left
+// out on purpose: the lot (it is renumbered when another athlete joins the queue) and the session's classes (they are
+// derived from the athletes of the session, so a newcomer would rename the session for everybody).
 func huellaHorario(a Asignacion) string {
 	if a.Dia == "" {
 		return huellaSinHorario
 	}
 	return strings.Join([]string{a.Dia, a.Inicio.UTC().Format(time.RFC3339), a.PesajeInicio.UTC().Format(time.RFC3339),
-		a.PesajeFin.UTC().Format(time.RFC3339), a.Sesion, a.Nivel, a.Grupo}, "|")
+		a.PesajeFin.UTC().Format(time.RFC3339), a.Nivel, a.Grupo}, "|")
 }
 
 // AsignacionHorario is what schedule answers when an athlete approved after the horarios were planned is placed in

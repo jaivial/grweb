@@ -331,8 +331,10 @@ func diff(prev *Snapshot, cur Snapshot, byID map[uuid.UUID]atleta, loc *time.Loc
 		case !estaba:
 			d.Cambios = append(d.Cambios, Cambio{Tipo: "alta", Titulo: nombre(id), Antes: "—", Despues: pos(p), Atletas: 1})
 			d.afectados = append(d.afectados, id)
-		case !q.inicio.Equal(p.inicio) || !q.pesaje.Equal(p.pesaje) || q.sesion != p.sesion || q.nivel != p.nivel || q.grupo != p.grupo:
-			k := q.inicio.String() + "|" + p.inicio.String() + "|" + q.pesaje.String() + "|" + p.pesaje.String() + "|" + q.sesion + "|" + p.sesion +
+		// The session's classes are not compared: they are derived from the athletes of the session, so one athlete joining
+		// would tell the whole session a schedule that did not change for them.
+		case !q.inicio.Equal(p.inicio) || !q.pesaje.Equal(p.pesaje) || q.nivel != p.nivel || q.grupo != p.grupo:
+			k := q.inicio.String() + "|" + p.inicio.String() + "|" + q.pesaje.String() + "|" + p.pesaje.String() +
 				"|" + q.nivel + "|" + p.nivel + "|" + q.grupo + "|" + p.grupo
 			g, ok := grupos[k]
 			if !ok {
