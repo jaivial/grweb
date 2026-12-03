@@ -72,7 +72,7 @@ const corta = (s: string) => s.replace(/^(Lunes|Martes|Miércoles|Jueves|Viernes
                 @for (x of r.incidencias.slice(0, 3); track x.id) {
                   <li class="flex gap-3 rounded-md border border-warning/50 bg-warning/10 p-4 text-body-s"><gr-icon [name]="x.resultado === 'invalida' || x.resultado === 'anulada' ? 'circle-x' : 'triangle-alert'" [size]="18" class="mt-0.5 text-warning" />
                     <span><b class="block text-label-m text-warning">{{ x.codigo || 'QR no reconocido' }} · {{ x.resultado === 'ya_usada' && x.puestoAnterior ? (x.puestoAnterior !== x.puesto ? 'usada en ' + x.puestoAnterior + ' y ' + x.puesto : 'usada 2 veces en ' + x.puesto) : res[x.resultado].label }}</b>
-                      <span class="block text-text-secondary">{{ x.nombre || '—' }} · {{ x.puesto }} · {{ hora(x.at) }}</span>
+                      <span class="block text-text-secondary">{{ x.nombre || '—' }} · {{ x.sesion ? x.sesion + ' · ' : '' }}{{ x.puesto }} · {{ hora(x.at) }}</span>
                       <button type="button" class="mt-1 inline-flex items-center gap-1 text-label-m text-warning hover:underline focus-visible:outline-2 focus-visible:outline-accent" (click)="tab.set('incidencias')">Ver escaneos <gr-icon name="arrow-right" [size]="14" /></button></span></li>
                 } @empty { @if (!sinRed().length) { <li class="flex items-center gap-2 text-body-s text-success"><gr-icon name="circle-check" [size]="16" />Sin incidencias</li> } }
               </ul>
@@ -505,7 +505,7 @@ export class EscanerPage {
     }, 250);
   }
   protected porCodigo(e: Entrada): void {
-    this.volver();
+    // A known code opens its booking: no need to claim the camera on the way.
     void this.comprobar({ codigo: e.codigo });
   }
 }

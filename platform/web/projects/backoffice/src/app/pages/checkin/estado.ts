@@ -115,7 +115,11 @@ export class Checkin {
       sesion: this.boot()?.sesiones.find((s) => s.id === x?.s)?.nombre ?? '', registrado: false,
     } as Resultado;
     if (!x) return { ...base, resultado: 'invalida', mensaje: 'No está en la lista descargada.' };
-    if (x.s !== this.sesion()) return { ...base, resultado: 'otra_sesion', mensaje: 'Su entrada es para otra sesión.' };
+    if (x.s !== this.sesion()) {
+      // The list holds the days still to come: say which ones this ticket has, as the server does.
+      const nombres = dias.map((e) => this.boot()?.sesiones.find((s) => s.id === e.s)?.nombre ?? '').filter(Boolean);
+      return { ...base, resultado: 'otra_sesion', mensaje: nombres.length ? 'Su entrada es para «' + nombres.join(', ') + '».' : 'Su entrada es para otra sesión.' };
+    }
     if (x.d >= x.p) return { ...base, resultado: 'ya_usada', mensaje: 'Ya ha entrado todo el grupo (según este dispositivo).' };
     return { ...base, resultado: 'valida', mensaje: `${x.p - x.d} persona${x.p - x.d === 1 ? '' : 's'} · sin conexión` };
   }

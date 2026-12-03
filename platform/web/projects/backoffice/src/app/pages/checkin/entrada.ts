@@ -64,6 +64,8 @@ interface Escaneo {
           <p class="text-body-s text-text-secondary">{{ error() }}</p>
           <button grButton (click)="cargar()">Reintentar</button>
         </section>
+      } @else if (!checkin.online()) {
+        <p class="rounded-lg border border-warning/50 bg-warning/10 p-4 text-body-s text-text-secondary">Sin conexión: la ficha de la reserva se verá al volver la red. El escaneo ya está en la cola de este puesto.</p>
       }
       @if (!r() && !cargando()) { <button grButton variant="primary" size="l" (click)="volver()">Escanear siguiente</button> }
     </div>
@@ -96,6 +98,9 @@ export class EntradaEscanerPage {
       this.r.set(escaneo.resultado);
       this.personas.set(Math.max(1, escaneo.resultado.pendientes));
       this.qr = escaneo.qr ?? '';
+      // The answer is for this visit only: a reload keeps history.state, and a day-old «Entrada válida» with its
+      // «Confirmar entrada» button would be a lie.
+      history.replaceState({ ...history.state, escaneo: null }, '');
     }
     effect(() => {
       if (this.cid() && this.id()) untracked(() => void this.cargar());
