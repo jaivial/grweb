@@ -411,7 +411,10 @@ export class EscanerPage {
       }
       this.stream = stream;
       const v = this.video()?.nativeElement;
-      if (!v) return;
+      if (!v) {
+        this.parar(); // no <video> to paint on: never leave the camera on
+        return;
+      }
       v.srcObject = stream;
       await v.play();
       this.leer();
@@ -420,7 +423,7 @@ export class EscanerPage {
     }
   }
   private parar(): void {
-    this.intentoCamara++; // an attempt still opening the camera must not paint over the next one
+    this.intentoCamara++; // a camera still opening must not leave its stream on screen
     cancelAnimationFrame(this.raf);
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
