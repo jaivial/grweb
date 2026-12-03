@@ -724,6 +724,26 @@ func (s *Svc) registerInternal() {
 			}
 			return nil, s.setDirecto(ctx, in.CID, in.ID, in.Body, "directo")
 		})
+	// athletes calls this when an alta is approved after the schedule was planned: the athlete is placed in the group of
+	// their AEP level, sex and weight class and, with the schedule published, gets its date and the notice.
+	type asignarIn struct {
+		CID  uuid.UUID `path:"cid"`
+		ID   uuid.UUID `path:"id"`
+		Body struct {
+			Avisar bool `json:"avisar" doc:"Aplica la fecha al perfil y encola el aviso (email y WhatsApp)"`
+		}
+	}
+	huma.Register(s.a.API, huma.Operation{OperationID: "internal-horarios-asignar", Method: http.MethodPost, Path: "/internal/competiciones/{cid}/horarios/asignar/{id}", Summary: "Asignar un atleta nuevo a su grupo (nivel AEP, sexo y categoría) — solo athletes", Tags: []string{"Interno"}, Hidden: true},
+		func(ctx context.Context, in *asignarIn) (*struct{ Body AsignacionAtleta }, error) {
+			if _, err := auth.RequireService(ctx); err != nil {
+				return nil, err
+			}
+			as, err := s.asignarNuevo(ctx, in.CID, in.ID, in.Body.Avisar)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body AsignacionAtleta }{*as}, nil
+		})
 }
 
 // reemplazar swaps the draft for a generated plan (agenda and settings stay): every sesion, or only the ones in borrar.

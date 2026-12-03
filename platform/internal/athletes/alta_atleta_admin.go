@@ -1120,6 +1120,10 @@ func (s *Svc) apruebaSolicitud(ctx context.Context, cid, id uuid.UUID, ifm strin
 		}
 	}
 	s.a.Log.Info("solicitud de atleta aprobada", "id", id.String(), "atleta", out.Body.AtletaID.String(), "revisor", por)
+	// The horarios may be planned already (and published): the athlete joins the group of their AEP level, sex and weight
+	// class now, not at the next publication. Only this request type: a cambio de perfil, an authorisation or a handling
+	// request never places anybody (their own approvals do not go through here).
+	s.asignaHorario(ctx, cid, out.Body.AtletaID)
 	return out, nil
 }
 

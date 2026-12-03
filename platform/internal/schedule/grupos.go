@@ -274,6 +274,112 @@ func validarGrupo(ctx context.Context, tx pgx.Tx, cid, sesion uuid.UUID, f, m []
 	return nil
 }
 
+// AsignacionAtleta is the result of placing one athlete in the planned schedule: the session and group their AEP
+// level, sex and weight class give them. Asignado is false when no group of the draft has their class (they stay
+// without a session, as any other athlete whose category is not planned).
+type AsignacionAtleta struct {
+	Asignado bool   `json:"asignado"`
+	Sesion   string `json:"sesion,omitempty" doc:"«Masculino −93 kg» (título de la sesión)"`
+	Nivel    string `json:"nivel,omitempty" doc:"«AEP-2»"`
+	Grupo    string `json:"grupo,omitempty" doc:"«Sesión 1 · Grupo 2»"`
+}
+
+// asignarNuevo places one athlete confirmed after the draft was planned (an alta approved later) in the group of their
+// AEP level, sex and weight class, with the same rule as asignarGrupos. When the schedule is published and shown on the
+// web, athletes is told so the profile keeps the date and the notices (email and WhatsApp) go out at once; an athlete
+// without a group of their class stays without a session.
+func (s *Svc) asignarNuevo(ctx context.Context, cid, atletaID uuid.UUID, avisar bool) (*AsignacionAtleta, error) {
+	ats, err := s.confirmados(ctx, cid)
+	if err != nil {
+		return nil, err
+	}
+	var nuevo *atleta
+	for i := range ats {
+		if ats[i].ID == atletaID {
+			nuevo = &ats[i]
+		}
+	}
+	if nuevo == nil {
+		return &AsignacionAtleta{}, nil // no está confirmado (o ya no existe): nada que asignar
+	}
+	ok, err := hayGrupoPara(ctx, s.a.DB, cid, *nuevo)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return &AsignacionAtleta{}, nil // ningún grupo del borrador tiene su nivel, sexo y categoría: sin sesión, y el borrador no se toca
+	}
+	if _, err := s.change(ctx, cid, "", "asignó a un atleta nuevo a su grupo", func(tx pgx.Tx) error {
+		_, err := asignarGrupos(ctx, tx, cid, []atleta{*nuevo})
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	// Where it landed, as the planner shows it (session and group numbered in event order).
+	b, err := s.borrador(ctx, cid)
+	if err != nil {
+		return nil, err
+	}
+	out := &AsignacionAtleta{}
+	for _, f := range b.Sesiones {
+		for _, a := range f.Atletas {
+			if a.ID != atletaID || a.Baja {
+				continue
+			}
+			out.Asignado, out.Sesion, out.Nivel = true, f.Titulo, nombrePrueba(f.Prueba)
+			out.Grupo = fmt.Sprintf("Sesión %d", f.Numero)
+			for _, g := range f.Grupos {
+				if slices.Contains(g.Atletas, atletaID) {
+					out.Grupo += fmt.Sprintf(" · Grupo %d", g.Numero)
+				}
+			}
+			if !avisar {
+				return out, nil
+			}
+			return out, s.aplicarAsignacion(ctx, cid, f, a, out)
+		}
+	}
+	return out, nil
+}
+
+// hayGrupoPara: some group of the draft takes the AEP level, sex and weight class of the athlete (the rule of
+// asignarGrupos). Without one it stays without a session and the draft is left as it is.
+func hayGrupoPara(ctx context.Context, q querier, cid uuid.UUID, a atleta) (bool, error) {
+	if a.Prueba == "" {
+		return false, nil
+	}
+	var ok bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM grupos g JOIN sesiones s ON s.id = g.sesion_id
+		WHERE g.competition_id = $1 AND s.prueba = $2 AND (CASE WHEN $3 = 'F' THEN $4 = ANY(g.categorias_f) ELSE $4 = ANY(g.categorias_m) END))`,
+		cid, a.Prueba, a.Sexo, normCat(a.Categoria)).Scan(&ok)
+	return ok, err
+}
+
+// aplicarAsignacion hands the date of one athlete to athletes: its profile keeps the session and the times and the
+// notice («Tu horario», email and WhatsApp) is queued in the same transaction. Only with a published version shown on
+// the web: before that the times are still a draft and the publication itself tells them.
+func (s *Svc) aplicarAsignacion(ctx context.Context, cid uuid.UUID, f Sesion, a SesionAtleta, as *AsignacionAtleta) error {
+	var version int
+	if err := s.a.DB.QueryRow(ctx, `SELECT COALESCE(max(numero), 0) FROM versiones WHERE competition_id = $1 AND estado = 'publicada'`, cid).Scan(&version); err != nil {
+		return err
+	}
+	visible, err := webVisible(ctx, s.a.DB, cid)
+	if err != nil {
+		return err
+	}
+	if version == 0 || !visible {
+		return nil
+	}
+	in := aplicarIn{Version: version, Solo: true, Asignado: true, AvisarAtletas: true, Afectados: []uuid.UUID{a.ID},
+		Asignaciones: []asignacion{{AtletaID: a.ID, Dia: f.Dia, Lote: a.Lote, Inicio: f.Inicio, PesajeInicio: f.PesajeInicio, PesajeFin: f.PesajeFin,
+			Sesion: f.Titulo, Nivel: as.Nivel, Grupo: as.Grupo}}}
+	if err := s.athletes.Do(ctx, http.MethodPut, "/internal/competiciones/"+cid.String()+"/horarios", in, nil); err != nil {
+		return err
+	}
+	s.a.Log.Info("schedule_asignacion_automatica", "competition_id", cid, "atleta_id", a.ID, "version", version, "grupo", as.Grupo)
+	return nil
+}
+
 // cambioGrupos runs a group mutation plus the automatic assignment in one draft change, and streams
 // «horarios.grupos» (SSE of the back office) with the result.
 func (s *Svc) cambioGrupos(ctx context.Context, cid uuid.UUID, ifm, accion string, fn func(tx pgx.Tx) error) error {
