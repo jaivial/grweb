@@ -140,6 +140,13 @@ func admin(x sesionRow, now time.Time) SesionAdmin {
 	return SesionAdmin{SesionPub: x.pub(now), Publicada: x.Publicada, CierreAt: x.CierreAt, Reservas: x.Reservas, Dentro: x.Dentro, Sobreventa: max(0, x.Usadas-x.Aforo), Version: x.Version}
 }
 
+// DiaEntrada is one day of a ticket in its detail (how many of the group have entered that day).
+type DiaEntrada struct {
+	SesionID uuid.UUID `json:"sesionId"`
+	Nombre   string    `json:"nombre"`
+	Dentro   int       `json:"dentro"`
+}
+
 // Entrada is a row of «Reservas».
 type Entrada struct {
 	ID        uuid.UUID   `json:"id"`
@@ -485,8 +492,9 @@ func (s *Svc) registerAdmin() {
 	type detalleOut struct {
 		Body struct {
 			Entrada
-			Escaneos []Escaneo `json:"escaneos"`
-			QR       string    `json:"qr"`
+			Dias     []DiaEntrada `json:"dias" doc:"Días de la entrada, en orden, con las personas dentro de cada uno"`
+			Escaneos []Escaneo    `json:"escaneos"`
+			QR       string       `json:"qr"`
 		}
 	}
 	detalle := func(ctx context.Context, cid, id uuid.UUID) (*detalleOut, error) {
@@ -504,7 +512,21 @@ func (s *Svc) registerAdmin() {
 		o := &detalleOut{}
 		o.Body.Entrada, o.Body.QR = e, s.qr(cid, e.Codigo)
 		o.Body.Escaneos, err = s.escaneos(ctx, cid, "e.entrada_id = $2", 20, id)
-		return o, err
+		if err != nil {
+			return nil, err
+		}
+		rows, err = s.a.DB.Query(ctx, `SELECT es.sesion_id, s.nombre, es.dentro FROM entrada_sesiones es JOIN sesiones s ON s.id = es.sesion_id
+			WHERE es.entrada_id = $1 ORDER BY s.inicio`, id)
+		if err != nil {
+			return nil, err
+		}
+		if o.Body.Dias, err = pgx.CollectRows(rows, pgx.RowToStructByPos[DiaEntrada]); err != nil {
+			return nil, err
+		}
+		if o.Body.Dias == nil {
+			o.Body.Dias = []DiaEntrada{}
+		}
+		return o, nil
 	}
 	huma.Register(api, huma.Operation{OperationID: "entradas-detalle", Method: http.MethodGet, Path: base + "/{id}", Summary: "Detalle de una reserva", Tags: tagAdmin, Security: bearer},
 		func(ctx context.Context, in *idIn) (*detalleOut, error) {

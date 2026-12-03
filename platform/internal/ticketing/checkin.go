@@ -53,15 +53,18 @@ func (s *Svc) escaneos(ctx context.Context, cid uuid.UUID, where string, limit i
 // Resultado is the answer of a scan (Figma 59: válida, ya usada, sesión equivocada, QR no válido).
 type Resultado struct {
 	Resultado  string     `json:"resultado" enum:"valida,ya_usada,otra_sesion,invalida,anulada,manual"`
+	EntradaID  *uuid.UUID `json:"entradaId,omitempty" doc:"Reserva escaneada (para abrir su ficha)"`
 	Codigo     string     `json:"codigo"`
 	Nombre     string     `json:"nombre"`
 	Personas   int        `json:"personas"`
 	Dentro     int        `json:"dentro"`
 	Pendientes int        `json:"pendientes" doc:"Personas que aún pueden entrar con esta entrada"`
 	SesionID   *uuid.UUID `json:"sesionId,omitempty"`
-	Sesion     string     `json:"sesion"`
+	Sesion     string     `json:"sesion" doc:"Día por el que se entra"`
+	Dia        int        `json:"dia" doc:"Posición de ese día entre los de la entrada (1 = el primero)"`
+	Dias       int        `json:"dias" doc:"Días que cubre la entrada"`
 	Mensaje    string     `json:"mensaje"`
-	Primera    *time.Time `json:"primera,omitempty" doc:"Primer acceso (ya usada)"`
+	Primera    *time.Time `json:"primera,omitempty" doc:"Primer acceso de ese día (ya usada)"`
 	PuestoAnt  string     `json:"puestoAnterior,omitempty"`
 	Registrado bool       `json:"registrado" doc:"Se ha registrado la entrada (no solo comprobado)"`
 }
@@ -127,22 +130,24 @@ func (s *Svc) escanear(ctx context.Context, cid uuid.UUID, in EscaneoIn) (Result
 			WHERE e.competition_id = $1 AND e.codigo = $2 FOR UPDATE OF e`, cid, codigo).Scan(&id, &nombre, &ape, &estado, &personas)
 		if db.IsNoRows(err) {
 			r.Resultado, r.Codigo, r.Mensaje = "invalida", codigo, "No hay ninguna entrada con ese código."
-			return s.registrarTx(ctx, tx, cid, nil, codigo, in, r.Resultado, 0, at, quien)
+			return s.registrarTx(ctx, tx, cid, nil, codigo, in, r.Resultado, 0, at, quien, nil)
 		}
 		if err != nil {
 			return err
 		}
+		r.EntradaID = &id
 		dias, err := diasDe(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		if len(dias) == 0 {
 			r.Resultado, r.Codigo, r.Mensaje = "invalida", codigo, "Esa entrada no tiene ningún día."
-			return s.registrarTx(ctx, tx, cid, &id, codigo, in, r.Resultado, 0, at, quien)
+			return s.registrarTx(ctx, tx, cid, &id, codigo, in, r.Resultado, 0, at, quien, nil)
 		}
 		// The ticket may cover several days: the station's session (or the clock, without one) picks which day is entered.
 		d, cubre := diaDeEntrada(dias, in.SesionID, at)
 		r.Codigo, r.Nombre, r.Personas, r.Dentro, r.Sesion, r.SesionID = codigo, strings.TrimSpace(nombre+" "+ape), personas, d.Dentro, d.Nombre, &d.ID
+		r.Dia, r.Dias = indexDe(dias, d)+1, len(dias)
 		r.Pendientes = max(0, personas-d.Dentro)
 		switch {
 		case estado == "anulada":
@@ -157,7 +162,10 @@ func (s *Svc) escanear(ctx context.Context, cid uuid.UUID, in EscaneoIn) (Result
 		case r.Pendientes == 0:
 			r.Resultado = "ya_usada"
 			var p time.Time
-			if err := tx.QueryRow(ctx, `SELECT escaneado_at, puesto FROM escaneos WHERE entrada_id = $1 AND resultado IN ('valida', 'manual') ORDER BY escaneado_at LIMIT 1`, id).Scan(&p, &r.PuestoAnt); err == nil {
+			// The first access of the day being entered (a multi-day ticket may be used on one day and free on another).
+			// Scans made before escaneos.sesion_id existed have no day: they come last.
+			if err := tx.QueryRow(ctx, `SELECT escaneado_at, puesto FROM escaneos WHERE entrada_id = $1 AND resultado IN ('valida', 'manual')
+				ORDER BY (sesion_id = $2) DESC NULLS LAST, escaneado_at LIMIT 1`, id, d.ID).Scan(&p, &r.PuestoAnt); err == nil {
 				r.Primera = &p
 				r.Mensaje = fmt.Sprintf("Entró a las %s · %s", hm(p), r.PuestoAnt)
 				// Two doors accepting the same ticket within 2 minutes: an incident for the box office.
@@ -174,12 +182,12 @@ func (s *Svc) escanear(ctx context.Context, cid uuid.UUID, in EscaneoIn) (Result
 			r.Resultado = "valida"
 			etiqueta := d.Nombre
 			if len(dias) > 1 {
-				etiqueta += fmt.Sprintf(" (%d de %d días)", indexDe(dias, d)+1, len(dias))
+				etiqueta += fmt.Sprintf(" (día %d de %d)", r.Dia, r.Dias)
 			}
 			r.Mensaje = fmt.Sprintf("%d persona%s · %s", r.Pendientes, map[bool]string{true: "s"}[r.Pendientes != 1], etiqueta)
 		}
 		if r.Resultado != "valida" {
-			return s.registrarTx(ctx, tx, cid, &id, codigo, in, r.Resultado, 0, at, quien)
+			return s.registrarTx(ctx, tx, cid, &id, codigo, in, r.Resultado, 0, at, quien, &d.ID)
 		}
 		if !in.Confirmar {
 			return nil // just checked: nothing recorded until the doorman confirms
@@ -211,7 +219,7 @@ func (s *Svc) escanear(ctx context.Context, cid uuid.UUID, in EscaneoIn) (Result
 		if in.Codigo != "" && in.QR == "" {
 			res = "manual"
 		}
-		return s.registrarTx(ctx, tx, cid, &id, codigo, in, res, n, at, quien)
+		return s.registrarTx(ctx, tx, cid, &id, codigo, in, res, n, at, quien, &d.ID)
 	})
 	if db.IsUniqueViolation(err, "") && in.Clave != "" {
 		// The same queued scan arrived twice at once: answer with the stored result.
@@ -221,17 +229,18 @@ func (s *Svc) escanear(ctx context.Context, cid uuid.UUID, in EscaneoIn) (Result
 }
 
 func (s *Svc) registrar(ctx context.Context, cid uuid.UUID, id *uuid.UUID, codigo string, in EscaneoIn, res string, n int, at time.Time) error {
-	return db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error { return s.registrarTx(ctx, tx, cid, id, codigo, in, res, n, at, actor(ctx)) })
+	return db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error { return s.registrarTx(ctx, tx, cid, id, codigo, in, res, n, at, actor(ctx), nil) })
 }
 
-func (s *Svc) registrarTx(ctx context.Context, tx pgx.Tx, cid uuid.UUID, id *uuid.UUID, codigo string, in EscaneoIn, res string, n int, at time.Time, quien string) error {
+// registrarTx stores the scan; dia is the day it was made for (nil when there is none: unknown QR, ticket without days).
+func (s *Svc) registrarTx(ctx context.Context, tx pgx.Tx, cid uuid.UUID, id *uuid.UUID, codigo string, in EscaneoIn, res string, n int, at time.Time, quien string, dia *uuid.UUID) error {
 	var clave *string
 	if in.Clave != "" {
 		k := cid.String() + ":" + in.Clave
 		clave = &k
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO escaneos (id, competition_id, entrada_id, codigo, puesto, usuario, resultado, personas, idempotency_key, offline, escaneado_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		newID(), cid, id, codigo, in.Puesto, quien, res, n, clave, in.Offline, at); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO escaneos (id, competition_id, entrada_id, codigo, puesto, usuario, resultado, personas, idempotency_key, offline, escaneado_at, sesion_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		newID(), cid, id, codigo, in.Puesto, quien, res, n, clave, in.Offline, at, dia); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE puestos SET ultimo_ping_at = now() WHERE competition_id = $1 AND nombre = $2`, cid, in.Puesto); err != nil {
@@ -260,8 +269,9 @@ type Hito struct {
 	At       time.Time `json:"at"`
 }
 
-// Compacta is one ticket of the offline list (only what the door needs).
+// Compacta is one day of a ticket of the offline list (only what the door needs).
 type Compacta struct {
+	Entrada  uuid.UUID `json:"i"`
 	Codigo   string    `json:"c"`
 	Sesion   uuid.UUID `json:"s"`
 	Nombre   string    `json:"n"`
@@ -384,7 +394,7 @@ func (s *Svc) registerCheckin() {
 				}
 			}
 			// Only what a door needs offline: one row per day of each ticket that has not ended, first name + surname initial.
-			rows, err := s.a.DB.Query(ctx, `SELECT e.codigo, es.sesion_id, trim(e.nombre || ' ' || COALESCE(NULLIF(left(e.apellidos, 1), '') || '.', '')), e.personas, es.dentro, e.estado
+			rows, err := s.a.DB.Query(ctx, `SELECT e.id, e.codigo, es.sesion_id, trim(e.nombre || ' ' || COALESCE(NULLIF(left(e.apellidos, 1), '') || '.', '')), e.personas, es.dentro, e.estado
 				FROM entradas e JOIN entrada_sesiones es ON es.entrada_id = e.id JOIN sesiones s ON s.id = es.sesion_id
 				WHERE e.competition_id = $1 AND e.estado <> 'anulada' AND s.fin > now() ORDER BY s.inicio`, in.CID)
 			if err != nil {
