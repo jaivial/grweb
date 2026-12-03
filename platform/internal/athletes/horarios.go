@@ -32,6 +32,29 @@ type Asignacion struct {
 	Grupo        string    `json:"grupo,omitempty" doc:"«Sesión 2 · Grupo 3»"`
 }
 
+// AsignacionHorario is what schedule answers when an athlete approved after the horarios were planned is placed in
+// their session (empty when no group of the draft has their AEP level, sex and weight class).
+type AsignacionHorario struct {
+	Asignado bool   `json:"asignado"`
+	Sesion   string `json:"sesion,omitempty"`
+	Nivel    string `json:"nivel,omitempty"`
+	Grupo    string `json:"grupo,omitempty"`
+}
+
+// asignaHorario asks schedule to place an athlete approved after the horarios were planned in the group of their AEP
+// level, sex and weight class. Schedule keeps the date in the profile and queues the notice («Tu horario», email and
+// WhatsApp) when the horarios are published. Best effort: the approval stands even if the assignment cannot be done.
+func (s *Svc) asignaHorario(ctx context.Context, cid, atleta uuid.UUID) {
+	var res AsignacionHorario // huma answers the body flat (no «body» wrapper)
+	path := "/internal/competiciones/" + cid.String() + "/horarios/asignar/" + atleta.String()
+	if err := s.sched.Do(ctx, http.MethodPost, path, map[string]bool{"avisar": true}, &res); err != nil {
+		s.a.Log.Warn("alta aprobada sin asignar el horario", "atleta", atleta.String(), "err", err)
+		return
+	}
+	s.a.Log.Info("athletes_horario_asignado", "competition_id", cid, "atleta_id", atleta, "asignado", res.Asignado,
+		"grupo", res.Grupo, "sesion", res.Sesion, "nivel", res.Nivel)
+}
+
 // registerHorarios: schedule publishes a version → every confirmed athlete gets its date, lot and times (athletes not
 // in the version are cleared), with a history entry, and the affected ones (and their followers, if asked) an email.
 // Notices are idempotent per version, so a retried publication does not email twice.
@@ -45,6 +68,8 @@ func (s *Svc) registerHorarios() {
 			AvisarAtletas    bool         `json:"avisarAtletas"`
 			AvisarSeguidores bool         `json:"avisarSeguidores"`
 			Primera          bool         `json:"primera,omitempty"`
+			Asignado         bool         `json:"asignado,omitempty"`
+			Solo             bool         `json:"solo,omitempty"`
 		}
 	}
 	type out struct {
@@ -82,20 +107,23 @@ func (s *Svc) registerHorarios() {
 				ids = append(ids, a.AtletaID)
 			}
 			err := s.change(ctx, in.CID, "", nil, func(tx pgx.Tx) error {
-				// Clear whoever no longer has a date.
-				rows, err := tx.Query(ctx, `UPDATE atletas SET jornada = NULL, lote = NULL, hora_inicio = NULL, pesaje_inicio = NULL, pesaje_fin = NULL, sesion = '', sesion_nivel = '', updated_at = now(), version = version + 1
-					WHERE competition_id = $1 AND jornada IS NOT NULL AND NOT (id = ANY($2)) RETURNING id`, in.CID, ids)
-				if err != nil {
-					return err
-				}
-				quitados, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-				if err != nil {
-					return err
-				}
-				for _, id := range quitados {
-					o.Body.Actualizados++
-					if err := hist(ctx, tx, id, "Horario retirado", fmt.Sprintf("Ya no tiene fecha de competición (v%d)", b.Version)); err != nil {
+				// Clear whoever no longer has a date. A single assignment (an athlete placed after its alta was approved)
+				// leaves the others as they are: their date does not come from this call.
+				if !b.Solo {
+					rows, err := tx.Query(ctx, `UPDATE atletas SET jornada = NULL, lote = NULL, hora_inicio = NULL, pesaje_inicio = NULL, pesaje_fin = NULL, sesion = '', sesion_nivel = '', updated_at = now(), version = version + 1
+						WHERE competition_id = $1 AND jornada IS NOT NULL AND NOT (id = ANY($2)) RETURNING id`, in.CID, ids)
+					if err != nil {
 						return err
+					}
+					quitados, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+					if err != nil {
+						return err
+					}
+					for _, id := range quitados {
+						o.Body.Actualizados++
+						if err := hist(ctx, tx, id, "Horario retirado", fmt.Sprintf("Ya no tiene fecha de competición (v%d)", b.Version)); err != nil {
+							return err
+						}
 					}
 				}
 				for _, a := range b.Asignaciones {
@@ -131,8 +159,8 @@ func (s *Svc) registerHorarios() {
 					a, tiene := nueva[r.ID]
 					vars := map[string]string{"nombre": r.Nombre, "atleta": r.nombreCompleto(), "horarios": s.webURL + "/horarios", "version": fmt.Sprint(b.Version)}
 					plantilla, plantillaSeg := "horario-cambio", "horario-seguidor"
-					if b.Primera {
-						plantilla = "horario-publicado" // «Tu horario»: first publication
+					if b.Primera || b.Asignado {
+						plantilla = "horario-publicado" // «Tu horario»: first publication, or an athlete placed after its alta
 					}
 					if tiene {
 						vars["lote"], vars["dia"], vars["hora"] = fmt.Sprint(a.Lote), dia(a.Inicio), hm(a.Inicio)

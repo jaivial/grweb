@@ -169,6 +169,7 @@ spec:
   ingress:
     - from:
         - podSelector: { matchLabels: { grcup.dev/servicio: gateway } }
+        - podSelector: { matchLabels: { grcup.dev/servicio: athletes } } # un alta aprobada se coloca en su grupo
         - podSelector: { matchLabels: { grcup.dev/servicio: audit } }
         - podSelector: { matchLabels: { grcup.dev/servicio: live } }
         - podSelector: { matchLabels: { grcup.dev/servicio: messaging } }
