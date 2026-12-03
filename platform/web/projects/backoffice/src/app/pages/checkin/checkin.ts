@@ -1,14 +1,16 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, PLATFORM_ID, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
-import { GrBadge, GrButton, GrIcon, GrKpi, GrSkeleton, GrToasts, GrSelect, type GrIconName } from '@grcup/ui';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { GrBadge, GrButton, GrIcon, GrKpi, GrSkeleton, GrToasts, GrSelect } from '@grcup/ui';
 import { Competitions } from '../../core/competitions';
 import { Realtime } from '../../core/realtime';
 import { BoPageHeader, TituloMovil, errText, BoTabsMovil } from '../../shared/ui';
 import { AtletasApi } from '../atletas/api';
-import { EntradasApi, RESULTADO, fechaCorta, horaSeg, hora, type Bootstrap, type Compacta, type Entrada, type EscaneoIn, type Resultado, type ResumenCheckin } from '../entradas/api';
+import { EntradasApi, RESULTADO, fechaCorta, horaSeg, hora, type Entrada, type Resultado, type ResumenCheckin } from '../entradas/api';
 import { tabEnUrl } from '../../shared/tab-url';
+import { Checkin } from './estado';
+import { ResultadoCard } from './resultado';
 
 type TabTaquilla = 'puerta' | 'escaneos' | 'incidencias';
 /** «Sábado mañana» → «Sáb. mañana» (mobile topbar and search rows). */
@@ -70,7 +72,7 @@ const corta = (s: string) => s.replace(/^(Lunes|Martes|Miércoles|Jueves|Viernes
                 @for (x of r.incidencias.slice(0, 3); track x.id) {
                   <li class="flex gap-3 rounded-md border border-warning/50 bg-warning/10 p-4 text-body-s"><gr-icon [name]="x.resultado === 'invalida' || x.resultado === 'anulada' ? 'circle-x' : 'triangle-alert'" [size]="18" class="mt-0.5 text-warning" />
                     <span><b class="block text-label-m text-warning">{{ x.codigo || 'QR no reconocido' }} · {{ x.resultado === 'ya_usada' && x.puestoAnterior ? (x.puestoAnterior !== x.puesto ? 'usada en ' + x.puestoAnterior + ' y ' + x.puesto : 'usada 2 veces en ' + x.puesto) : res[x.resultado].label }}</b>
-                      <span class="block text-text-secondary">{{ x.nombre || '—' }} · {{ x.puesto }} · {{ hora(x.at) }}</span>
+                      <span class="block text-text-secondary">{{ x.nombre || '—' }} · {{ x.sesion ? x.sesion + ' · ' : '' }}{{ x.puesto }} · {{ hora(x.at) }}</span>
                       <button type="button" class="mt-1 inline-flex items-center gap-1 text-label-m text-warning hover:underline focus-visible:outline-2 focus-visible:outline-accent" (click)="tab.set('incidencias')">Ver escaneos <gr-icon name="arrow-right" [size]="14" /></button></span></li>
                 } @empty { @if (!sinRed().length) { <li class="flex items-center gap-2 text-body-s text-success"><gr-icon name="circle-check" [size]="16" />Sin incidencias</li> } }
               </ul>
@@ -201,19 +203,17 @@ export class TaquillaPage {
   }
 }
 
-/** A queued offline scan: codes only (no names), kept until it can be sent even across logouts. */
-interface Cola extends EscaneoIn { clave: string }
 type LectorQR = (d: Uint8ClampedArray, w: number, h: number) => { data: string } | null;
 type Vista = 'puesto' | 'escaner' | 'buscar';
 
 /**
- * Door scanner (Figma 59 · check-in móvil): station and session, camera with jsQR, result cards (valid, already
- * used, wrong session, invalid, checking, saved offline), camera denied, search by name, and an offline queue that
- * syncs when the network is back (idempotent keys; the server resolves duplicates).
+ * Door scanner (Figma 59 · check-in móvil): station and session, camera with jsQR, search by name, and an offline queue
+ * that syncs when the network is back (idempotent keys; the server resolves duplicates). A scanned QR opens the
+ * booking on its own page (`checkin/entrada/:id`); only an unknown QR is answered here.
  */
 @Component({
   selector: 'bo-escaner',
-  imports: [GrSelect, FormsModule, RouterLink, GrBadge, GrButton, GrIcon],
+  imports: [GrSelect, FormsModule, RouterLink, ResultadoCard, GrBadge, GrButton, GrIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
@@ -223,19 +223,19 @@ type Vista = 'puesto' | 'escaner' | 'buscar';
           <h1 class="text-ui-h3">Elige tu puesto</h1>
           <p class="-mt-2 text-body-s text-text-secondary">Lo puedes cambiar luego desde el menú</p>
           <ul class="flex flex-col gap-3" role="radiogroup" aria-label="Puesto">
-            @for (p of boot()?.puestos ?? []; track p.id) {
-              <li><button type="button" role="radio" [attr.aria-checked]="puesto() === p.nombre" [disabled]="p.tipo === 'pesaje'" (click)="puesto.set(p.nombre)"
-                class="flex min-h-[72px] w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none" [class]="puesto() === p.nombre ? 'border-accent! bg-accent-deep/25' : 'border-line-subtle bg-bg-card'">
-                <span class="flex size-[18px] shrink-0 items-center justify-center rounded-full border-2" [class]="puesto() === p.nombre ? 'border-accent' : 'border-line-strong'">@if (puesto() === p.nombre) { <span class="size-2 rounded-full bg-accent"></span> }</span>
+            @for (p of checkin.boot()?.puestos ?? []; track p.id) {
+              <li><button type="button" role="radio" [attr.aria-checked]="checkin.puesto() === p.nombre" [disabled]="p.tipo === 'pesaje'" (click)="checkin.puesto.set(p.nombre)"
+                class="flex min-h-[72px] w-full items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none" [class]="checkin.puesto() === p.nombre ? 'border-accent! bg-accent-deep/25' : 'border-line-subtle bg-bg-card'">
+                <span class="flex size-[18px] shrink-0 items-center justify-center rounded-full border-2" [class]="checkin.puesto() === p.nombre ? 'border-accent' : 'border-line-strong'">@if (checkin.puesto() === p.nombre) { <span class="size-2 rounded-full bg-accent"></span> }</span>
                 <span><span class="block text-[15px] font-semibold leading-[1.3]">{{ p.nombre }}</span><span class="block text-body-s text-text-secondary">{{ p.tipo === 'pesaje' ? 'Solo staff de competición' : p.detalle }}</span></span>
               </button></li>
-            } @empty { @if (!boot()) { @for (i of [1, 2, 3]; track i) { <li class="h-[72px] animate-pulse rounded-lg bg-bg-card motion-reduce:animate-none"></li> } } @else { <li class="text-body-s text-text-tertiary">No hay puestos configurados.</li> } }
+            } @empty { @if (!checkin.boot()) { @for (i of [1, 2, 3]; track i) { <li class="h-[72px] animate-pulse rounded-lg bg-bg-card motion-reduce:animate-none"></li> } } @else { <li class="text-body-s text-text-tertiary">No hay puestos configurados.</li> } }
           </ul>
           <label class="text-label-s" for="es-s">Sesión</label>
-          <gr-select id="es-s" class="-mt-2" [ngModel]="sesion()" (ngModelChange)="sesion.set($event)">
-            @for (s of boot()?.sesiones ?? []; track s.id) { <option [value]="s.id">{{ s.nombre }}{{ s.id === boot()?.actual ? ' (ahora)' : '' }}</option> }
+          <gr-select id="es-s" class="-mt-2" [ngModel]="checkin.sesion()" (ngModelChange)="checkin.sesion.set($event)">
+            @for (s of checkin.boot()?.sesiones ?? []; track s.id) { <option [value]="s.id">{{ s.nombre }}{{ s.id === checkin.boot()?.actual ? ' (ahora)' : '' }}</option> }
           </gr-select>
-          <button grButton variant="primary" size="l" [disabled]="!puesto() || !sesion()" (click)="empezar()">Empezar a escanear</button>
+          <button grButton variant="primary" size="l" [disabled]="!checkin.puesto() || !checkin.sesion()" (click)="empezar()">Empezar a escanear</button>
         }
 
         @case ('escaner') {
@@ -249,14 +249,14 @@ type Vista = 'puesto' | 'escaner' | 'buscar';
               <button type="button" class="text-body-s text-text-tertiary hover:text-text-secondary" (click)="sinCamara.set(false); volver()">Reintentar con la cámara</button>
             </section>
           } @else {
-            @if (!online()) {
+            @if (!checkin.online()) {
               <p class="flex items-start gap-3 rounded-lg border border-warning/50 bg-warning/10 p-4 text-body-s"><gr-icon name="triangle-alert" [size]="18" class="mt-0.5 text-warning" />
-                <span><b class="block text-label-m text-warning">Sin conexión · modo local</b><span class="text-text-secondary">{{ cola().length }} escaneos en cola · se enviarán solos</span></span></p>
+                <span><b class="block text-label-m text-warning">Sin conexión · modo local</b><span class="text-text-secondary">{{ checkin.cola().length }} escaneos en cola · se enviarán solos</span></span></p>
             }
             <div class="grid grid-cols-3 gap-2">
-              <div class="rounded-md border border-line-subtle bg-bg-card px-3 py-2.5"><p class="text-mono-xs text-text-tertiary">DENTRO</p><p class="text-ui-h4">{{ dentroSesion() }}</p></div>
-              <div class="rounded-md border border-line-subtle bg-bg-card px-3 py-2.5"><p class="text-mono-xs text-text-tertiary">RESERVAS</p><p class="text-ui-h4">{{ reservasSesion() }}</p></div>
-              <div class="rounded-md border border-line-subtle bg-bg-card px-3 py-2.5"><p class="text-mono-xs text-text-tertiary">COLA</p><p class="text-ui-h4" [class.text-warning]="cola().length">{{ cola().length }}</p></div>
+              <div class="rounded-md border border-line-subtle bg-bg-card px-3 py-2.5"><p class="text-mono-xs text-text-tertiary">DENTRO</p><p class="text-ui-h4">{{ checkin.dentroSesion() }}</p></div>
+              <div class="rounded-md border border-line-subtle bg-bg-card px-3 py-2.5"><p class="text-mono-xs text-text-tertiary">RESERVAS</p><p class="text-ui-h4">{{ checkin.reservasSesion() }}</p></div>
+              <div class="rounded-md border border-line-subtle bg-bg-card px-3 py-2.5"><p class="text-mono-xs text-text-tertiary">COLA</p><p class="text-ui-h4" [class.text-warning]="checkin.cola().length">{{ checkin.cola().length }}</p></div>
             </div>
             <div class="relative overflow-hidden rounded-xl border border-line-subtle bg-linear-to-b from-bg-card to-black" [class]="r() || comprobando() ? 'h-[260px]' : 'h-[420px]'">
               <video #video class="absolute inset-0 size-full object-cover opacity-60" playsinline muted></video>
@@ -275,24 +275,8 @@ type Vista = 'puesto' | 'escaner' | 'buscar';
                 <button grButton variant="ghost" class="w-full" (click)="cancelar()">Cancelar</button>
               </section>
             } @else if (r(); as x) {
-              <section class="flex flex-col items-center gap-2 rounded-xl border p-5 text-center" [class]="tarjeta(x)" aria-live="assertive">
-                <span class="flex size-16 items-center justify-center rounded-full bg-current/15"><gr-icon [name]="icono(x)" [size]="26" /></span>
-                <p class="text-ui-h3">{{ tituloR(x) }}</p>
-                <p class="text-label-l text-text-primary">{{ x.resultado === 'invalida' && !x.codigo ? 'Firma no reconocida' : x.codigo + (x.nombre ? ' · ' + x.nombre : '') }}</p>
-                <p class="text-body-s text-text-secondary">{{ mensaje(x) }}</p>
-                @if (x.resultado === 'valida' && !x.registrado && x.pendientes > 1) {
-                  <div class="flex items-center justify-center gap-3 text-text-primary"><button type="button" class="flex size-11 items-center justify-center rounded-full border border-line-strong hover:bg-bg-raised" aria-label="Menos" (click)="personas.set(max(1, personas() - 1))"><gr-icon name="minus" [size]="16" /></button>
-                    <span class="w-8 text-ui-h4">{{ personas() }}</span><button type="button" class="flex size-11 items-center justify-center rounded-full border border-line-strong hover:bg-bg-raised" aria-label="Más" (click)="personas.set(min(x.pendientes, personas() + 1))"><gr-icon name="plus" [size]="16" /></button></div>
-                }
-                @switch (x.registrado ? 'hecho' : x.resultado) {
-                  @case ('valida') { <button grButton variant="primary" size="l" class="mt-1 w-full" [loading]="enviando()" (click)="confirmar(x)">Confirmar entrada ({{ personas() }})</button> }
-                  @case ('manual') { <button grButton variant="primary" size="l" class="mt-1 w-full" [loading]="enviando()" (click)="confirmar(x)">Confirmar entrada ({{ personas() }})</button> }
-                  @case ('otra_sesion') { <button grButton size="l" class="mt-1 w-full" [loading]="enviando()" (click)="confirmar(x, true)">Permitir igualmente</button> }
-                  @case ('invalida') { <button grButton size="l" class="mt-1 w-full" (click)="vista.set('buscar')">Buscar por nombre</button> }
-                  @case ('hecho') { <button grButton variant="primary" size="l" class="mt-1 w-full" (click)="siguiente()">Escanear siguiente</button> }
-                  @default { <a grButton size="l" class="mt-1 w-full" [routerLink]="['../../entradas']" [queryParams]="{ q: x.codigo }">Ver detalle</a> }
-                }
-              </section>
+              <bo-resultado [x]="x" [(personas)]="personas" [enviando]="enviando()" [online]="checkin.online()" [cola]="checkin.cola().length"
+                (confirmar)="confirmar(x, $event)" (siguiente)="siguiente()" (buscar)="vista.set('buscar')" />
             }
             <div class="flex gap-2"><button grButton size="l" class="flex-1" (click)="vista.set('buscar')">Buscar por nombre</button>
               <button grButton size="l" icon="download" aria-label="Descargar la lista para escanear sin conexión" [loading]="descargando()" (click)="descargar()"></button></div>
@@ -311,8 +295,8 @@ type Vista = 'puesto' | 'escaner' | 'buscar';
               <li class="flex flex-col gap-3 rounded-lg border border-line-subtle bg-bg-card p-4">
                 <div class="flex items-start gap-2"><div class="min-w-0 flex-1"><p class="truncate text-label-l">{{ e.nombre }} {{ e.apellidos }}</p>
                   <p class="text-body-s text-text-secondary">{{ corta(e.sesion) }} · @if (e.estado === 'anulada') { anulada } @else { {{ e.personas }} persona{{ e.personas === 1 ? '' : 's' }} · <span class="whitespace-nowrap font-mono">{{ e.codigo }}</span> }</p></div>
-                  @if (e.estado === 'anulada') { <gr-badge tone="neutral">Anulada</gr-badge> } @else if (e.dentro > 0) { <gr-badge tone="success">Dentro {{ e.dentro }} de {{ e.personas }}</gr-badge> } @else if (!(e.sesionIds ?? [e.sesionId]).includes(sesion())) { <gr-badge tone="warning">Otra sesión</gr-badge> } @else { <gr-badge tone="info">Reservada</gr-badge> }</div>
-                @if (e.estado !== 'anulada' && e.dentro < e.personas) { <button grButton size="l" [variant]="(e.sesionIds ?? [e.sesionId]).includes(sesion()) ? 'primary' : 'secondary'" class="w-full" (click)="porCodigo(e)">{{ (e.sesionIds ?? [e.sesionId]).includes(sesion()) ? 'Entrar (' + (e.personas - e.dentro) + ')' : 'Ver' }}</button> }
+                  @if (e.estado === 'anulada') { <gr-badge tone="neutral">Anulada</gr-badge> } @else if (e.dentro > 0) { <gr-badge tone="success">Dentro {{ e.dentro }} de {{ e.personas }}</gr-badge> } @else if (!(e.sesionIds ?? [e.sesionId]).includes(checkin.sesion())) { <gr-badge tone="warning">Otra sesión</gr-badge> } @else { <gr-badge tone="info">Reservada</gr-badge> }</div>
+                @if (e.estado !== 'anulada' && e.dentro < e.personas) { <button grButton size="l" [variant]="(e.sesionIds ?? [e.sesionId]).includes(checkin.sesion()) ? 'primary' : 'secondary'" class="w-full" (click)="porCodigo(e)">{{ (e.sesionIds ?? [e.sesionId]).includes(checkin.sesion()) ? 'Entrar (' + (e.personas - e.dentro) + ')' : 'Ver' }}</button> }
               </li>
             } @empty { @if (q().length > 1) { <li class="rounded-lg border border-line-subtle bg-bg-card p-6 text-center text-body-s text-text-tertiary">Nadie con «{{ q() }}».</li> } }
           </ul>
@@ -325,18 +309,16 @@ type Vista = 'puesto' | 'escaner' | 'buscar';
 export class EscanerPage {
   private readonly api = inject(EntradasApi);
   private readonly toasts = inject(GrToasts);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected readonly comps = inject(Competitions);
+  protected readonly checkin = inject(Checkin);
   protected readonly titulo = inject(TituloMovil);
   protected readonly corta = corta;
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
-  protected readonly max = Math.max;
-  protected readonly min = Math.min;
   protected readonly vista = signal<Vista>('puesto');
-  protected readonly boot = signal<Bootstrap | null>(null);
-  protected readonly puesto = signal('');
-  protected readonly sesion = signal('');
-  protected readonly online = signal(true);
+  /** Result on screen: only the ones with no booking to open (an unknown QR). */
   protected readonly r = signal<Resultado | null>(null);
   protected readonly personas = signal(1);
   protected readonly comprobando = signal(false);
@@ -344,22 +326,17 @@ export class EscanerPage {
   protected readonly descargando = signal(false);
   protected readonly enviando = signal(false);
   protected readonly sinCamara = signal(false);
-  protected readonly cola = signal<Cola[]>([]);
   protected readonly q = signal('');
   protected readonly encontrados = signal<Entrada[]>([]);
   private readonly cid = computed(() => this.comps.current()?.id ?? '');
-  protected readonly sesionNombre = computed(() => this.boot()?.sesiones.find((s) => s.id === this.sesion())?.nombre ?? '');
-  protected readonly dentroSesion = computed(() => (this.boot()?.lista ?? []).filter((x) => x.s === this.sesion()).reduce((a, x) => a + x.d, 0));
-  protected readonly reservasSesion = computed(() => (this.boot()?.lista ?? []).filter((x) => x.s === this.sesion()).reduce((a, x) => a + x.p, 0));
   protected readonly marco = computed(() => {
     const x = this.r();
     if (!x) return 'border-white';
-    if (x.registrado && !this.online()) return 'border-info';
+    if (x.registrado && !this.checkin.online()) return 'border-info';
     return x.resultado === 'valida' || x.resultado === 'manual' ? 'border-success' : x.resultado === 'invalida' || x.resultado === 'anulada' ? 'border-accent-text' : 'border-warning';
   });
   private stream: MediaStream | null = null;
   private raf = 0;
-  private ultimo = { v: '', at: 0 };
   /** QR of the result on screen (sent again when confirming, so the scan is recorded as a QR read, not a manual entry). */
   private qrActual = '';
   private jsQR: LectorQR | null = null;
@@ -371,25 +348,24 @@ export class EscanerPage {
     if (!this.browser) return;
     effect(() => {
       const v = this.vista();
-      this.titulo.texto.set(v === 'buscar' ? 'Buscar entrada' : v === 'escaner' && this.puesto() ? this.puesto() + ' · ' + corta(this.sesionNombre()) : 'Check-in');
+      this.titulo.texto.set(v === 'buscar' ? 'Buscar entrada' : v === 'escaner' && this.checkin.puesto() ? this.checkin.puesto() + ' · ' + corta(this.checkin.sesionNombre()) : 'Check-in');
     });
-    this.online.set(navigator.onLine);
     const on = () => {
-      this.online.set(true);
-      void this.sincronizar();
+      this.checkin.online.set(true);
+      void this.checkin.sincronizar();
     };
-    const off = () => this.online.set(false);
+    const off = () => this.checkin.online.set(false);
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
     effect(() => {
       if (this.cid()) untracked(() => void this.cargar());
     });
     const sync = setInterval(() => {
-      void this.sincronizar();
-      if (this.puesto()) void this.api.ping(this.cid(), this.puesto(), this.cola().length).catch(() => undefined);
+      void this.checkin.sincronizar();
+      void this.checkin.ping();
     }, 15_000);
     const sub = inject(Realtime).events.subscribe((e) => {
-      if (e.tipo === 'checkin.escaneo' && this.online()) {
+      if (e.tipo === 'checkin.escaneo' && this.checkin.online()) {
         clearTimeout(this.t);
         this.t = setTimeout(() => void this.cargar(true), 3000);
       }
@@ -404,34 +380,11 @@ export class EscanerPage {
     });
   }
 
-  private clave(k: string): string {
-    return `gr-checkin-${k}-${this.cid()}`;
-  }
-  private async cargar(silencioso = false): Promise<void> {
-    this.cola.set(JSON.parse(localStorage.getItem(this.clave('cola')) ?? '[]') as Cola[]);
-    const prefs = JSON.parse(localStorage.getItem(this.clave('puesto')) ?? '{}') as { puesto?: string; sesion?: string };
-    try {
-      const b = await this.api.bootstrap(this.cid());
-      localStorage.setItem(this.clave('lista'), JSON.stringify(b));
-      this.boot.set(b);
-    } catch {
-      // Offline reload: the last list downloaded on this device, if it is recent (it holds names).
-      const raw = localStorage.getItem(this.clave('lista'));
-      const b = raw ? (JSON.parse(raw) as Bootstrap) : null;
-      if (b && Date.now() - new Date(b.generado).getTime() < 48 * 3600_000) this.boot.set(b);
-      else localStorage.removeItem(this.clave('lista'));
-      this.online.set(false);
-    }
-    if (silencioso) return;
-    if (!this.puesto() && !prefs.puesto) this.puesto.set(this.boot()?.puestos.find((p) => p.tipo !== 'pesaje')?.nombre ?? '');
-    if (!this.sesion()) this.sesion.set(prefs.sesion ?? this.boot()?.actual ?? this.boot()?.sesiones[0]?.id ?? '');
-    if (prefs.puesto && !this.puesto()) {
-      this.puesto.set(prefs.puesto);
-      this.empezar();
-    }
+  protected async cargar(silencioso = false): Promise<void> {
+    if (await this.checkin.cargar(silencioso)) this.empezar();
   }
   protected empezar(): void {
-    localStorage.setItem(this.clave('puesto'), JSON.stringify({ puesto: this.puesto(), sesion: this.sesion() }));
+    this.checkin.empezar();
     this.volver();
   }
   /** Back to the scanner view: its <video> is re-created by the @switch, so the camera is restarted on it. */
@@ -472,8 +425,8 @@ export class EscanerPage {
         ctx.drawImage(v, 0, 0, w, h);
         const code = this.jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
         // The same QR in front of the camera is read once every 3 s.
-        if (code?.data && !(code.data === this.ultimo.v && Date.now() - this.ultimo.at < 3000)) {
-          this.ultimo = { v: code.data, at: Date.now() };
+        if (code?.data && !(code.data === this.checkin.ultimo.v && Date.now() - this.checkin.ultimo.at < 3000)) {
+          this.checkin.ultimo = { v: code.data, at: Date.now() };
           void this.comprobar({ qr: code.data });
         }
       }
@@ -489,20 +442,19 @@ export class EscanerPage {
     this.comprobando.set(true);
     this.r.set(null);
     try {
-      if (!this.online()) throw new Error('offline');
-      const x = await this.api.escanear(this.cid(), { ...b, puesto: this.puesto(), sesionId: this.sesion() });
+      const x = await this.checkin.comprobar(b);
       if (n !== this.intento) return;
+      navigator.vibrate?.(x.resultado === 'valida' ? 60 : [80, 60, 80]);
+      if (x.entradaId) {
+        // The booking opens on its own page, with the answer of the scan: nothing is shown under the reader.
+        await this.router.navigate(['../entrada', x.entradaId], { relativeTo: this.route, state: { escaneo: { resultado: x, qr: this.qrActual } } });
+        return;
+      }
       this.personas.set(Math.max(1, x.pendientes));
       this.r.set(x);
-      navigator.vibrate?.(x.resultado === 'valida' ? 60 : [80, 60, 80]);
     } catch (e) {
       if (n !== this.intento) return;
-      if (e instanceof Error && e.message !== 'offline' && navigator.onLine) {
-        this.toasts.error('No se pudo comprobar', errText(e));
-      } else {
-        this.online.set(false);
-        this.r.set(this.local(b));
-      }
+      this.toasts.error('No se pudo comprobar', errText(e));
     } finally {
       if (n === this.intento) this.comprobando.set(false);
     }
@@ -510,7 +462,7 @@ export class EscanerPage {
   protected cancelar(): void {
     this.intento++;
     this.comprobando.set(false);
-    this.ultimo = { v: '', at: 0 };
+    this.checkin.ultimo = { v: '', at: 0 };
   }
   protected cambiarPuesto(): void {
     this.r.set(null);
@@ -521,64 +473,20 @@ export class EscanerPage {
     this.descargando.set(true);
     await this.cargar(true);
     this.descargando.set(false);
-    if (this.online()) this.toasts.success('Lista descargada', (this.boot()?.lista.length ?? 0) + ' entradas para escanear sin conexión.');
+    if (this.checkin.online()) this.toasts.success('Lista descargada', (this.checkin.boot()?.lista.length ?? 0) + ' entradas para escanear sin conexión.');
   }
-  /** Offline answer from the downloaded list (the server re-checks the signature when the queue is sent). */
-  private local(b: { qr?: string; codigo?: string }): Resultado {
-    const cod = b.codigo ?? (b.qr?.startsWith('E:') ? b.qr.split(':')[1] : '');
-    const lista = this.boot()?.lista ?? [];
-    // A ticket may cover several days: the row of the day this station is entering.
-    const x = lista.find((e: Compacta) => e.c === cod && e.s === this.sesion()) ?? lista.find((e: Compacta) => e.c === cod);
-    const base = { codigo: cod, nombre: x?.n ?? '', personas: x?.p ?? 0, dentro: x?.d ?? 0, pendientes: x ? x.p - x.d : 0, sesion: '', registrado: false } as Resultado;
-    if (!x) return { ...base, resultado: 'invalida', mensaje: 'No está en la lista descargada.' };
-    if (x.d >= x.p) return { ...base, resultado: 'ya_usada', mensaje: 'Ya ha entrado todo el grupo (según este dispositivo).' };
-    if (x.s !== this.sesion()) return { ...base, resultado: 'otra_sesion', mensaje: 'Su entrada es para otra sesión.' };
-    this.personas.set(Math.max(1, x.p - x.d));
-    return { ...base, resultado: 'valida', mensaje: `${x.p - x.d} persona${x.p - x.d === 1 ? '' : 's'} · sin conexión` };
-  }
-  protected async confirmar(x: Resultado, forzar = false): Promise<void> {
-    const clave = crypto.randomUUID();
-    const b: EscaneoIn = { ...(this.qrActual ? { qr: this.qrActual } : { codigo: x.codigo }), puesto: this.puesto(), sesionId: this.sesion(), confirmar: true, personas: this.personas(), forzar, clave, escaneadoAt: new Date().toISOString() };
+  protected async confirmar(x: Resultado, forzar: boolean): Promise<void> {
     this.enviando.set(true);
     try {
-      if (!this.online()) throw new Error('offline');
-      const r = await this.api.escanear(this.cid(), b);
-      this.r.set(r);
-      this.actualizarLocal(x.codigo, r.dentro);
-    } catch {
-      // No network: queue it (kept on this device until it can be sent).
-      const c = [...this.cola(), { ...b, clave }];
-      this.cola.set(c);
-      localStorage.setItem(this.clave('cola'), JSON.stringify(c));
-      this.actualizarLocal(x.codigo, x.dentro + this.personas());
-      this.r.set({ ...x, registrado: true, mensaje: `Guardado sin conexión · se validará al volver la red · ${c.length} en cola` });
+      this.r.set(await this.checkin.confirmar(x, this.personas(), this.qrActual, forzar));
+    } catch (e) {
+      this.toasts.error('No se pudo registrar la entrada', errText(e));
     } finally {
       this.enviando.set(false);
     }
   }
-  private actualizarLocal(cod: string, dentro: number): void {
-    const b = this.boot();
-    if (!b) return;
-    // Only the row of the day this station is entering (a ticket may cover several days).
-    this.boot.set({ ...b, lista: b.lista.map((e) => (e.c === cod && e.s === this.sesion() ? { ...e, d: dentro } : e)) });
-  }
   protected siguiente(): void {
     this.r.set(null);
-  }
-  private async sincronizar(): Promise<void> {
-    const c = this.cola();
-    if (!c.length || !navigator.onLine) return;
-    try {
-      const r = await this.api.lote(this.cid(), c);
-      this.cola.set([]);
-      localStorage.setItem(this.clave('cola'), '[]');
-      this.online.set(true);
-      const problemas = r.resultados.filter((x) => !x.registrado).length;
-      this.toasts.success(`${c.length} escaneos enviados`, problemas ? `${problemas} con incidencias: revísalos en Taquilla.` : 'Todo validado.');
-      void this.cargar(true);
-    } catch {
-      /* still offline */
-    }
   }
   protected buscar(v: string): void {
     this.q.set(v);
@@ -590,33 +498,14 @@ export class EscanerPage {
       } catch {
         // Offline: search the downloaded list.
         const n = v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        this.encontrados.set((this.boot()?.lista ?? []).filter((e) => e.n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(n) || e.c.includes(v.toUpperCase())).slice(0, 20)
-          .map((e) => ({ id: e.c, codigo: e.c, nombre: e.n, apellidos: '', email: '', telefono: '', sesionId: e.s, sesion: this.boot()?.sesiones.find((s) => s.id === e.s)?.nombre ?? '', sesionIds: [e.s], personas: e.p, dentro: e.d,
+        this.encontrados.set((this.checkin.boot()?.lista ?? []).filter((e) => e.n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(n) || e.c.includes(v.toUpperCase())).slice(0, 20)
+          .map((e) => ({ id: e.i, codigo: e.c, nombre: e.n, apellidos: '', email: '', telefono: '', sesionId: e.s, sesion: this.checkin.boot()?.sesiones.find((s) => s.id === e.s)?.nombre ?? '', sesionIds: [e.s], personas: e.p, dentro: e.d,
             estado: e.e as Entrada['estado'], origen: '', manual: false, nota: '', novedades: false, consentimientos: {}, createdAt: '' })));
       }
     }, 250);
   }
   protected porCodigo(e: Entrada): void {
-    this.volver();
+    // A known code opens its booking: no need to claim the camera on the way.
     void this.comprobar({ codigo: e.codigo });
-  }
-  protected tarjeta(x: Resultado): string {
-    if (x.registrado && !this.online()) return 'border-info/50 bg-info/10 text-info';
-    return x.resultado === 'valida' || x.resultado === 'manual' ? 'border-success/50 bg-success/10 text-success' : x.resultado === 'invalida' || x.resultado === 'anulada' ? 'border-accent-text/50 bg-accent-deep/25 text-accent-text' : 'border-warning/50 bg-warning/10 text-warning';
-  }
-  protected icono(x: Resultado): GrIconName {
-    if (x.registrado && !this.online()) return 'wifi-off';
-    return ({ valida: 'circle-check', manual: 'circle-check', ya_usada: 'triangle-alert', otra_sesion: 'clock', invalida: 'circle-x', anulada: 'circle-x' } as const)[x.resultado];
-  }
-  protected mensaje(x: Resultado): string {
-    if (x.registrado && !this.online()) return 'Se validará al volver la red · ' + this.cola().length + ' en cola';
-    if (x.resultado === 'valida' && !x.registrado) return x.pendientes + (x.pendientes === 1 ? ' persona · ' : ' personas · ') + (x.sesion || this.sesionNombre());
-    if (x.resultado === 'ya_usada' && x.primera) return 'Entró a las ' + hora(x.primera) + (x.puestoAnterior ? ' · ' + x.puestoAnterior : '');
-    return x.mensaje;
-  }
-  protected tituloR(x: Resultado): string {
-    if (x.registrado && !this.online()) return 'Guardado sin conexión';
-    if (x.registrado) return '¡Dentro!';
-    return { valida: 'Entrada válida', manual: 'Entrada válida', ya_usada: 'Ya usada', otra_sesion: 'Sesión equivocada', invalida: 'QR no válido', anulada: 'Entrada anulada' }[x.resultado];
   }
 }
