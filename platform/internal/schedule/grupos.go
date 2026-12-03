@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -285,10 +286,10 @@ type AsignacionAtleta struct {
 }
 
 // asignarNuevo places one athlete confirmed after the draft was planned (an alta approved later) in the group of their
-// AEP level, sex and weight class, with the same rule as asignarGrupos. When the schedule is published and shown on the
-// web, athletes is told so the profile keeps the date and the notices (email and WhatsApp) go out at once; an athlete
-// without a group of their class stays without a session.
-func (s *Svc) asignarNuevo(ctx context.Context, cid, atletaID uuid.UUID, avisar bool) (*AsignacionAtleta, error) {
+// AEP level, sex and weight class, with the same rule as asignarGrupos. With the horarios already published it publishes
+// the new version at once (so the web and the profile show the athlete without a manual step) and only the athletes
+// whose schedule changed are told; an athlete without a group of their class stays without a session.
+func (s *Svc) asignarNuevo(ctx context.Context, cid, atletaID uuid.UUID, publicar bool) (*AsignacionAtleta, error) {
 	ats, err := s.confirmados(ctx, cid)
 	if err != nil {
 		return nil, err
@@ -333,10 +334,15 @@ func (s *Svc) asignarNuevo(ctx context.Context, cid, atletaID uuid.UUID, avisar 
 					out.Grupo += fmt.Sprintf(" · Grupo %d", g.Numero)
 				}
 			}
-			if !avisar {
+			if !publicar {
 				return out, nil
 			}
-			return out, s.aplicarAsignacion(ctx, cid, f, a, out)
+			// The athlete is already placed: a publication that cannot go out now (conflicts, another publication in
+			// progress) is logged and the next publication takes them, it is not a failure of the alta.
+			if err := s.publicarAuto(ctx, cid); err != nil {
+				s.a.Log.Warn("schedule_publicacion_automatica_fallida", "competition_id", cid, "atleta_id", atletaID, "err", err)
+			}
+			return out, nil
 		}
 	}
 	return out, nil
@@ -355,29 +361,47 @@ func hayGrupoPara(ctx context.Context, q querier, cid uuid.UUID, a atleta) (bool
 	return ok, err
 }
 
-// aplicarAsignacion hands the date of one athlete to athletes: its profile keeps the session and the times and the
-// notice («Tu horario», email and WhatsApp) is queued in the same transaction. Only with a published version shown on
-// the web: before that the times are still a draft and the publication itself tells them.
-func (s *Svc) aplicarAsignacion(ctx context.Context, cid uuid.UUID, f Sesion, a SesionAtleta, as *AsignacionAtleta) error {
-	var version int
-	if err := s.a.DB.QueryRow(ctx, `SELECT COALESCE(max(numero), 0) FROM versiones WHERE competition_id = $1 AND estado = 'publicada'`, cid).Scan(&version); err != nil {
+// publicarAuto publishes the draft after an automatic assignment (an alta approved when the horarios were already
+// planned), so the athlete appears on the web without anyone pressing «Publicar». Only with a published version shown
+// on the web: before the first publication the times are a draft and the team publishes it. The notices are decided
+// per athlete by athletes (only those whose schedule changed since their last notice get one), so publishing again
+// does not repeat the notices of everybody else.
+func (s *Svc) publicarAuto(ctx context.Context, cid uuid.UUID) error {
+	var publicado bool
+	if err := s.a.DB.QueryRow(ctx, `SELECT COALESCE((SELECT publicado FROM config WHERE competition_id = $1), false)`, cid).Scan(&publicado); err != nil {
 		return err
+	}
+	if !publicado {
+		return nil
 	}
 	visible, err := webVisible(ctx, s.a.DB, cid)
 	if err != nil {
 		return err
 	}
-	if version == 0 || !visible {
-		return nil
+	if !visible {
+		return nil // «Publicar horarios» está apagado: no se publica por detrás
 	}
-	in := aplicarIn{Version: version, Solo: true, Asignado: true, AvisarAtletas: true, Afectados: []uuid.UUID{a.ID},
-		Asignaciones: []asignacion{{AtletaID: a.ID, Dia: f.Dia, Lote: a.Lote, Inicio: f.Inicio, PesajeInicio: f.PesajeInicio, PesajeFin: f.PesajeFin,
-			Sesion: f.Titulo, Nivel: as.Nivel, Grupo: as.Grupo}}}
-	if err := s.athletes.Do(ctx, http.MethodPut, "/internal/competiciones/"+cid.String()+"/horarios", in, nil); err != nil {
+	p, err := s.publicar(ctx, cid, "", "", true, false, true)
+	if enCurso(err) { // otra publicación (otra alta) se ha cruzado: esta se reintenta con el borrador nuevo
+		p, err = s.publicar(ctx, cid, "", "", true, false, true)
+	}
+	switch {
+	case errors.Is(err, errAutoSinCambios):
+		return nil
+	case errors.Is(err, errAutoBloqueada):
+		s.a.Log.Warn("schedule_publicacion_automatica_pendiente", "competition_id", cid, "motivo", "conflictos bloqueantes en el borrador")
+		return nil
+	case err != nil:
 		return err
 	}
-	s.a.Log.Info("schedule_asignacion_automatica", "competition_id", cid, "atleta_id", a.ID, "version", version, "grupo", as.Grupo)
+	s.a.Log.Info("schedule_publicacion_automatica", "competition_id", cid, "version", p.Version, "avisos", p.Avisos)
 	return nil
+}
+
+// enCurso: another publication started while this one was being prepared (two altas approved at the same time).
+func enCurso(err error) bool {
+	var pe *problem.Error
+	return errors.As(err, &pe) && pe.Code == "PUBLICACION_EN_CURSO"
 }
 
 // cambioGrupos runs a group mutation plus the automatic assignment in one draft change, and streams

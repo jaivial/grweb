@@ -18,8 +18,8 @@ export interface Entrada {
   id: string; codigo: string; nombre: string; apellidos: string; email: string; telefono: string; sesionId: string; sesion: string; sesionIds: string[]; personas: number; dentro: number;
   estado: 'reservada' | 'usada' | 'anulada'; origen: string; manual: boolean; nota: string; novedades: boolean; novedadesEstado?: 'si' | 'pendiente' | 'no'; emailRebotado?: boolean; consentimientos: Record<string, unknown>; motivo?: string; createdAt: string;
 }
-export interface Escaneo { id: string; codigo: string; nombre: string; puesto: string; usuario: string; resultado: Resultado['resultado']; personas: number; total?: number; acumulado?: number; puestoAnterior?: string; offline: boolean; at: string }
-export interface Detalle extends Entrada { escaneos: Escaneo[]; qr: string }
+export interface Escaneo { id: string; codigo: string; nombre: string; puesto: string; usuario: string; resultado: Resultado['resultado']; personas: number; total?: number; acumulado?: number; puestoAnterior?: string; sesion?: string; offline: boolean; at: string }
+export interface Detalle extends Entrada { dias: { sesionId: string; nombre: string; dentro: number }[]; escaneos: Escaneo[]; qr: string }
 export interface Lista { items: Entrada[]; total: number; pagina: number; por: number; origenes: string[] }
 export interface EsperaItem { id: string; sesionId: string; sesion: string; nombre: string; email: string; personas: number; estado: 'en_espera' | 'oferta' | 'caducada'; expira?: string; orden: number; createdAt: string }
 export interface Espera { items: EsperaItem[]; ajustes: Ajustes }
@@ -27,11 +27,11 @@ export interface SesionIn {
   nombre: string; detalle?: string; inicio: string; fin: string; puertas: string; aforo: number; maxPorReserva: number; aperturaAt?: string; cierreAt?: string; publicada: boolean; listaEspera: boolean;
 }
 export interface Resultado {
-  resultado: 'valida' | 'ya_usada' | 'otra_sesion' | 'invalida' | 'anulada' | 'manual'; codigo: string; nombre: string; personas: number; dentro: number; pendientes: number;
-  sesionId?: string; sesion: string; mensaje: string; primera?: string; puestoAnterior?: string; registrado: boolean;
+  resultado: 'valida' | 'ya_usada' | 'otra_sesion' | 'invalida' | 'anulada' | 'manual'; entradaId?: string; codigo: string; nombre: string; personas: number; dentro: number; pendientes: number;
+  sesionId?: string; sesion: string; dia?: number; dias?: number; mensaje: string; primera?: string; puestoAnterior?: string; registrado: boolean;
 }
 export interface Puesto { id: string; nombre: string; tipo: 'puerta' | 'taquilla' | 'pesaje'; detalle: string; responsable?: string; telefono?: string; ultimoPing?: string; cola: number; escaneos15: number }
-export interface Compacta { c: string; s: string; n: string; p: number; d: number; e: string }
+export interface Compacta { i: string; c: string; s: string; n: string; p: number; d: number; e: string }
 export interface Bootstrap { puestos: Puesto[]; sesiones: Sesion[]; actual?: string; lista: Compacta[]; generado: string }
 export interface EscaneoIn { qr?: string; codigo?: string; puesto: string; sesionId?: string; confirmar?: boolean; personas?: number; forzar?: boolean; clave?: string; offline?: boolean; escaneadoAt?: string }
 export interface ResumenCheckin { sesiones: Sesion[]; puestos: Puesto[]; ultimos: Escaneo[]; incidencias: Escaneo[]; ritmo: number[]; ritmoIncidencias?: number[]; hitos?: { etiqueta: string; at: string }[]; escaneos?: number }
@@ -76,7 +76,12 @@ export class EntradasApi {
   bootstrap(cid: string): Promise<Bootstrap> { return firstValueFrom(this.http.get<Bootstrap>(`${this.c(cid)}/bootstrap`)); }
   escanear(cid: string, b: EscaneoIn): Promise<Resultado> { return firstValueFrom(this.http.post<Resultado>(`${this.c(cid)}/escaneos`, b)); }
   lote(cid: string, items: EscaneoIn[]): Promise<{ resultados: Resultado[] }> { return firstValueFrom(this.http.post<{ resultados: Resultado[] }>(`${this.c(cid)}/escaneos/lote`, { items })); }
-  buscar(cid: string, q: string): Promise<Entrada[]> { return firstValueFrom(this.http.get<Entrada[]>(`${this.c(cid)}/buscar`, { params: { q } })); }
+  /** Search by name, email, phone or code; with the station's day, «dentro» is the people inside of that day. */
+  buscar(cid: string, q: string, sesion?: string): Promise<Entrada[]> {
+    let p = new HttpParams().set('q', q);
+    if (sesion) p = p.set('sesion', sesion);
+    return firstValueFrom(this.http.get<Entrada[]>(`${this.c(cid)}/buscar`, { params: p }));
+  }
   ping(cid: string, puesto: string, cola: number): Promise<void> { return firstValueFrom(this.http.post<void>(`${this.c(cid)}/ping`, { puesto, cola })); }
   resumenCheckin(cid: string): Promise<ResumenCheckin> { return firstValueFrom(this.http.get<ResumenCheckin>(`${this.c(cid)}/resumen`)); }
 }

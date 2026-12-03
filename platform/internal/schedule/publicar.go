@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -261,10 +262,10 @@ type Diff struct {
 type posicion struct {
 	inicio    time.Time
 	pesaje    time.Time
-	lote      int
 	pesajeFin time.Time
 	sesion    string // BIZ-202: «Femenino −57 / −63 kg» (sex and weight classes of the session)
 	nivel     string // BIZ-202: AEP level of the session
+	grupo     string // «Grupo 3»: moving to another group of the same session is also a change
 }
 
 // texto: «sáb 19/12 10:00 · pesaje 08:00–09:30 · Femenino −57 kg · AEP-2» (what the athlete is told).
@@ -275,6 +276,9 @@ func (p posicion) texto(loc *time.Location) string {
 	}
 	if p.nivel != "" {
 		t += " · " + nombrePrueba(p.nivel)
+	}
+	if p.grupo != "" {
+		t += " · " + p.grupo
 	}
 	return t
 }
@@ -287,7 +291,11 @@ func posiciones(sn *Snapshot) map[uuid.UUID]posicion {
 	for _, d := range sn.Dias {
 		for _, f := range d.Sesiones {
 			for _, a := range f.Atletas {
-				out[a.ID] = posicion{inicio: f.Inicio, pesaje: f.PesajeInicio, lote: a.Lote, pesajeFin: f.PesajeFin, sesion: f.Titulo, nivel: f.Prueba}
+				p := posicion{inicio: f.Inicio, pesaje: f.PesajeInicio, pesajeFin: f.PesajeFin, sesion: f.Titulo, nivel: f.Prueba}
+				if a.Grupo > 0 {
+					p.grupo = fmt.Sprintf("Grupo %d", a.Grupo)
+				}
+				out[a.ID] = p
 			}
 		}
 	}
@@ -323,8 +331,11 @@ func diff(prev *Snapshot, cur Snapshot, byID map[uuid.UUID]atleta, loc *time.Loc
 		case !estaba:
 			d.Cambios = append(d.Cambios, Cambio{Tipo: "alta", Titulo: nombre(id), Antes: "—", Despues: pos(p), Atletas: 1})
 			d.afectados = append(d.afectados, id)
-		case !q.inicio.Equal(p.inicio) || !q.pesaje.Equal(p.pesaje) || q.sesion != p.sesion || q.nivel != p.nivel:
-			k := q.inicio.String() + "|" + p.inicio.String() + "|" + q.pesaje.String() + "|" + p.pesaje.String() + "|" + q.sesion + "|" + p.sesion + "|" + q.nivel + "|" + p.nivel
+		// The session's classes are not compared: they are derived from the athletes of the session, so one athlete joining
+		// would tell the whole session a schedule that did not change for them.
+		case !q.inicio.Equal(p.inicio) || !q.pesaje.Equal(p.pesaje) || q.nivel != p.nivel || q.grupo != p.grupo:
+			k := q.inicio.String() + "|" + p.inicio.String() + "|" + q.pesaje.String() + "|" + p.pesaje.String() +
+				"|" + q.nivel + "|" + p.nivel + "|" + q.grupo + "|" + p.grupo
 			g, ok := grupos[k]
 			if !ok {
 				g = &grupo{antes: q, despues: p}
@@ -344,6 +355,9 @@ func diff(prev *Snapshot, cur Snapshot, byID map[uuid.UUID]atleta, loc *time.Loc
 		}
 		if g.antes.sesion != g.despues.sesion || g.antes.nivel != g.despues.nivel { // BIZ-202
 			a, b = join(a, strings.TrimSpace(g.antes.sesion+" "+nombrePrueba(g.antes.nivel))), join(b, strings.TrimSpace(g.despues.sesion+" "+nombrePrueba(g.despues.nivel)))
+		}
+		if g.antes.grupo != g.despues.grupo { // another group of the same session
+			a, b = join(a, g.antes.grupo), join(b, g.despues.grupo)
 		}
 		if len(g.ids) == 1 {
 			d.Cambios = append(d.Cambios, Cambio{Tipo: "atleta", Titulo: nombre(g.ids[0]), Antes: a, Despues: b, Atletas: 1})
@@ -444,9 +458,6 @@ type aplicarIn struct {
 	Afectados        []uuid.UUID  `json:"afectados"`
 	AvisarAtletas    bool         `json:"avisarAtletas"`
 	AvisarSeguidores bool         `json:"avisarSeguidores"`
-	Primera          bool         `json:"primera" doc:"Primera publicación (plantilla «Tu horario»)"`
-	Asignado         bool         `json:"asignado,omitempty" doc:"Asignación de un atleta nuevo: la plantilla es «Tu horario» (no tenía horario antes)"`
-	Solo             bool         `json:"solo,omitempty" doc:"Aplica estas asignaciones sin retirar el horario a los demás atletas (un atleta colocado tras aprobar su alta)"`
 }
 
 type aplicarOut struct {
@@ -544,10 +555,20 @@ func (s *Svc) preparar(ctx context.Context, cid uuid.UUID, prueba string) (Borra
 	return b, byID, prev, sn, d, nil
 }
 
-func (s *Svc) publicar(ctx context.Context, cid uuid.UUID, ifm, prueba string, avisarAtletas, avisarSeguidores bool) (Publicado, error) {
-	ifm, err := s.asignarAlPublicar(ctx, cid, ifm)
-	if err != nil {
-		return Publicado{}, err
+// errores de la publicación automática: no son fallos del alta, solo dicen por qué no se ha publicado nada.
+var (
+	errAutoSinCambios = errors.New("nada que publicar")
+	errAutoBloqueada  = errors.New("el borrador tiene conflictos bloqueantes")
+)
+
+func (s *Svc) publicar(ctx context.Context, cid uuid.UUID, ifm, prueba string, avisarAtletas, avisarSeguidores bool, auto bool) (Publicado, error) {
+	// The automatic publication (an athlete placed by their alta) does not re-place the whole draft: it publishes what
+	// the planner already has.
+	if !auto {
+		var err error
+		if ifm, err = s.asignarAlPublicar(ctx, cid, ifm); err != nil {
+			return Publicado{}, err
+		}
 	}
 	b, _, prev, sn, d, err := s.preparar(ctx, cid, prueba)
 	if err != nil {
@@ -557,19 +578,25 @@ func (s *Svc) publicar(ctx context.Context, cid uuid.UUID, ifm, prueba string, a
 		return Publicado{}, errConflicto
 	}
 	if d.Bloqueantes > 0 {
+		if auto {
+			return Publicado{}, errAutoBloqueada
+		}
 		return Publicado{}, problem.Conflict("HORARIO_CON_CONFLICTOS", fmt.Sprintf("Resuelve antes los %d conflictos marcados en rojo.", d.Bloqueantes))
 	}
 	if d.Atletas == 0 {
 		return Publicado{}, problem.Unprocessable("SIN_SESIONES", "No hay sesiones con atletas que publicar.")
 	}
 	if !d.Primera && len(d.Cambios) == 0 {
+		if auto {
+			return Publicado{}, errAutoSinCambios
+		}
 		return Publicado{}, problem.Conflict("SIN_CAMBIOS", "No hay cambios respecto a la versión publicada.")
 	}
 	antes := posiciones(nil)
 	if prev != nil {
 		antes = posiciones(&prev.Snapshot)
 	}
-	in := aplicarIn{Version: sn.Numero, Asignaciones: asignacionesDe(sn, antes, s.loc(ctx, cid)), Afectados: d.afectados, AvisarAtletas: avisarAtletas, AvisarSeguidores: avisarSeguidores, Primera: d.Primera}
+	in := aplicarIn{Version: sn.Numero, Asignaciones: asignacionesDe(sn, antes, s.loc(ctx, cid)), Afectados: d.afectados, AvisarAtletas: avisarAtletas, AvisarSeguidores: avisarSeguidores}
 	if in.Afectados == nil {
 		in.Afectados = []uuid.UUID{}
 	}
@@ -613,8 +640,12 @@ func (s *Svc) publicar(ctx context.Context, cid uuid.UUID, ifm, prueba string, a
 		if _, err := tx.Exec(ctx, `UPDATE versiones SET estado = 'sustituida' WHERE competition_id = $1 AND estado = 'publicada'`, cid); err != nil {
 			return err
 		}
+		por := actor(ctx)
+		if auto {
+			por += " · publicación automática"
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO versiones (id, competition_id, numero, snapshot, estado, cambios, avisos, seguidores, publicado_por, prueba, numero_prueba) VALUES ($1,$2,$3,$4,'publicada',$5,$6,$7,$8,$9,$10)`,
-			newID(), cid, sn.Numero, sn, out.Cambios, out.Avisos, out.Seguidores, actor(ctx), prueba, d.Siguiente); err != nil {
+			newID(), cid, sn.Numero, sn, out.Cambios, out.Avisos, out.Seguidores, por, prueba, d.Siguiente); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE config SET publicado = true, rev_publicada = rev WHERE competition_id = $1`, cid); err != nil {
@@ -689,7 +720,7 @@ func (s *Svc) registerPublicar() {
 			if _, err := auth.Require(ctx, in.CID.String(), "horarios.publicar"); err != nil {
 				return nil, err
 			}
-			p, err := s.publicar(ctx, in.CID, in.IfMatch, in.Body.Competicion, in.Body.AvisarAtletas, in.Body.AvisarSeguidores)
+			p, err := s.publicar(ctx, in.CID, in.IfMatch, in.Body.Competicion, in.Body.AvisarAtletas, in.Body.AvisarSeguidores, false)
 			if err != nil {
 				return nil, err
 			}
@@ -731,7 +762,7 @@ func (s *Svc) registerPublicar() {
 						for _, a := range ap.Asignaciones {
 							ap.Afectados = append(ap.Afectados, a.AtletaID)
 						}
-						ap.AvisarAtletas, ap.Primera = true, true
+						ap.AvisarAtletas = true
 						s.a.Log.Info("schedule_visibilidad_avisos", "competition_id", in.CID, "version", v.Numero, "atletas", len(ap.Afectados))
 					}
 					if err := s.athletes.Do(ctx, http.MethodPut, "/internal/competiciones/"+in.CID.String()+"/horarios", ap, nil); err != nil {
