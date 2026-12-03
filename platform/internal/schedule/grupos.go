@@ -282,7 +282,6 @@ type AsignacionAtleta struct {
 	Sesion   string `json:"sesion,omitempty" doc:"«Masculino −93 kg» (título de la sesión)"`
 	Nivel    string `json:"nivel,omitempty" doc:"«AEP-2»"`
 	Grupo    string `json:"grupo,omitempty" doc:"«Sesión 1 · Grupo 2»"`
-	Dia      string `json:"dia,omitempty" format:"date"`
 }
 
 // asignarNuevo places one athlete confirmed after the draft was planned (an alta approved later) in the group of their
@@ -327,7 +326,7 @@ func (s *Svc) asignarNuevo(ctx context.Context, cid, atletaID uuid.UUID, avisar 
 			if a.ID != atletaID || a.Baja {
 				continue
 			}
-			out.Asignado, out.Sesion, out.Nivel, out.Dia = true, f.Titulo, nombrePrueba(f.Prueba), f.Dia
+			out.Asignado, out.Sesion, out.Nivel = true, f.Titulo, nombrePrueba(f.Prueba)
 			out.Grupo = fmt.Sprintf("Sesión %d", f.Numero)
 			for _, g := range f.Grupos {
 				if slices.Contains(g.Atletas, atletaID) {
