@@ -476,24 +476,27 @@ func (s *Svc) registerAdmin() {
 					return err
 				}
 				codigo = hhmm(inicioSes, loc)
-				// Where everyone is now (to describe the move and keep withdrawn athletes that were already here).
-				rows, err := tx.Query(ctx, `SELECT fa.atleta_id, fa.sesion_id, to_char(f.inicio AT TIME ZONE $2, 'DD/MM HH24:MI') FROM sesion_atletas fa JOIN sesiones f ON f.id = fa.sesion_id WHERE fa.competition_id = $1`, in.CID, loc.String())
+				// Where everyone is now (to describe the move and keep withdrawn athletes that were already here) and the
+				// group of each one, so a move does not erase the groups of the session.
+				rows, err := tx.Query(ctx, `SELECT fa.atleta_id, fa.sesion_id, to_char(f.inicio AT TIME ZONE $2, 'DD/MM HH24:MI'), fa.grupo_id FROM sesion_atletas fa JOIN sesiones f ON f.id = fa.sesion_id WHERE fa.competition_id = $1`, in.CID, loc.String())
 				if err != nil {
 					return err
 				}
 				type pos struct {
 					sesion uuid.UUID
 					codigo string
+					grupo  *uuid.UUID
 				}
 				donde := map[uuid.UUID]pos{}
 				for rows.Next() {
 					var a, f uuid.UUID
 					var c string
-					if err := rows.Scan(&a, &f, &c); err != nil {
+					var g *uuid.UUID
+					if err := rows.Scan(&a, &f, &c, &g); err != nil {
 						rows.Close()
 						return err
 					}
-					donde[a] = pos{f, c}
+					donde[a] = pos{f, c, g}
 				}
 				if err := rows.Err(); err != nil {
 					return err
@@ -551,7 +554,14 @@ func (s *Svc) registerAdmin() {
 					return err
 				}
 				for i, id := range in.Body.Atletas {
-					if _, err := tx.Exec(ctx, `INSERT INTO sesion_atletas (sesion_id, competition_id, atleta_id, orden) VALUES ($1,$2,$3,$4)`, in.ID, in.CID, id, i+1); err != nil {
+					// The group of whoever was already in this session is kept: moving one athlete must not ungroup the rest
+					// (the group of another session does not belong here).
+					var grupo *uuid.UUID
+					if p, ok := donde[id]; ok && p.sesion == in.ID {
+						grupo = p.grupo
+					}
+					if _, err := tx.Exec(ctx, `INSERT INTO sesion_atletas (sesion_id, competition_id, atleta_id, orden, grupo_id) VALUES ($1,$2,$3,$4,$5)`,
+						in.ID, in.CID, id, i+1, grupo); err != nil {
 						return err
 					}
 				}
