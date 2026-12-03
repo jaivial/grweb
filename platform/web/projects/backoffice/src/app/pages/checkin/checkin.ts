@@ -337,6 +337,8 @@ export class EscanerPage {
   });
   private stream: MediaStream | null = null;
   private raf = 0;
+  /** Bumped on every start and stop: a camera that opens late is closed instead of replacing the live one. */
+  private intentoCamara = 0;
   /** QR of the result on screen (sent again when confirming, so the scan is recorded as a QR read, not a manual entry). */
   private qrActual = '';
   private jsQR: LectorQR | null = null;
@@ -381,7 +383,10 @@ export class EscanerPage {
   }
 
   protected async cargar(silencioso = false): Promise<void> {
-    if (await this.checkin.cargar(silencioso)) this.empezar();
+    await this.checkin.cargar(silencioso);
+    // A station and a day already chosen (before, or in this session when coming back from a booking) resume the
+    // camera: the picker is for the first time, not for every visit to the scanner.
+    if (!silencioso && this.checkin.puesto() && this.checkin.sesion()) this.empezar();
   }
   protected empezar(): void {
     this.checkin.empezar();
@@ -394,20 +399,31 @@ export class EscanerPage {
     setTimeout(() => void this.arrancar(), 0);
   }
   protected async arrancar(): Promise<void> {
+    const n = ++this.intentoCamara;
     this.sinCamara.set(false);
     try {
       this.jsQR ??= ((await import('jsqr')) as unknown as { default: LectorQR }).default;
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      // Another start (or a «parar») happened while the camera was opening: this stream is not the one on screen.
+      if (n !== this.intentoCamara) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      this.stream = stream;
       const v = this.video()?.nativeElement;
-      if (!v) return;
-      v.srcObject = this.stream;
+      if (!v) {
+        this.parar(); // no <video> to paint on: never leave the camera on
+        return;
+      }
+      v.srcObject = stream;
       await v.play();
       this.leer();
     } catch {
-      this.sinCamara.set(true);
+      if (n === this.intentoCamara) this.sinCamara.set(true);
     }
   }
   private parar(): void {
+    this.intentoCamara++; // a camera still opening must not leave its stream on screen
     cancelAnimationFrame(this.raf);
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
