@@ -10,6 +10,10 @@ import (
 
 var reNegrita = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 
+// maxTextoLargoEmail limita cada texto largo del formulario del email (en la web siguen valiendo 5000): con GET las
+// respuestas van en la URL, y así un formulario normal queda lejos del límite de 16 KB de la línea de petición.
+const maxTextoLargoEmail = 1500
+
 // temaEmail es el tema ya saneado para usarlo en estilos en línea: cada valor es un color válido, un tamaño o una
 // familia conocida (nunca texto libre), así que no puede inyectar CSS.
 type temaEmail struct {
@@ -146,7 +150,8 @@ func controlEmail(c Campo, t temaEmail) string {
 		}
 		return `<input type="number"` + name + ph + attrs + ` style="` + estiloInput(t) + `">`
 	case TipoTextoLargo:
-		return `<textarea` + name + ph + ` rows="4" style="` + estiloInput(t) + `"></textarea>`
+		// Tope en el email: los campos viajan en la URL (GET) y nginx corta la línea de petición a 16 KB.
+		return `<textarea` + name + ph + ` rows="4" maxlength="` + strconv.Itoa(maxTextoLargoEmail) + `" style="` + estiloInput(t) + `"></textarea>`
 	case TipoOpcionUnica:
 		return listaEmail("radio", name, c.Opciones)
 	case TipoCasillas, TipoSeleccionMultiple:
