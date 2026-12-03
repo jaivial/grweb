@@ -17,9 +17,11 @@ type temaEmail struct {
 	radio, gap                               int
 }
 
-// CompilarEmailHTML compila el formulario para pegarlo en el email (§6): un <form method="post"> con tablas y estilos
+// CompilarEmailHTML compila el formulario para pegarlo en el email (§6): un <form method="get"> con tablas y estilos
 // en línea (sin JS ni CSS externo), nombres f_<campoId>, colores del tema, el botón de enviar y, debajo, el enlace a la
-// web. Los formularios con archivos son solo web: devuelve "" para ellos. accion y enlace van escapados.
+// web. GET y no POST: las apps de Gmail (iOS) abren la acción como un enlace en el navegador y un POST pierde los
+// campos; con GET viajan en la URL. Los formularios con archivos son solo web: devuelve "" para ellos. accion y enlace
+// van escapados.
 func CompilarEmailHTML(e Esquema, accion, enlace string) string {
 	if SoloWeb(e) {
 		return ""
@@ -35,7 +37,7 @@ func CompilarEmailHTML(e Esquema, accion, enlace string) string {
 		`<tr><td style="padding:12px 0">` +
 		`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:` + t.superficie + `;border-radius:` + strconv.Itoa(t.radio) + `px">` +
 		`<tr><td style="padding:16px 12px;font-family:` + t.fuente + `;font-size:16px;color:` + t.texto + `">`)
-	b.WriteString(`<form action="` + esc(accion) + `" method="post" style="margin:0;padding:0">`)
+	b.WriteString(`<form action="` + esc(accion) + `" method="get" style="margin:0;padding:0">`)
 	if d := strings.TrimSpace(e.Ajustes.Descripcion); d != "" {
 		b.WriteString(`<p style="margin:0 0 ` + strconv.Itoa(t.gap) + `px;font-size:15px;line-height:1.5">` + formato(d) + `</p>`)
 	}

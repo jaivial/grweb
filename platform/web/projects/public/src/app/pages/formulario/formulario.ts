@@ -13,7 +13,7 @@ import { TEXTOS } from './formulario-textos';
 import { FormCampo } from './campos/campo';
 
 type Vista = 'cargando' | 'formulario' | 'gracias' | 'cerrado' | 'invalido' | 'error';
-type Aviso = '' | 'revisar' | 'errores' | 'red' | 'cambiado';
+type Aviso = '' | 'revisar' | 'sinDatos' | 'errores' | 'red' | 'cambiado';
 /** `campos`: el servidor ha descartado valores no válidos al autoguardar (nunca se muestra «Guardado»). */
 type Guardado = 'nada' | 'guardando' | 'ok' | 'error' | 'campos';
 
@@ -167,6 +167,7 @@ export class FormularioPage {
     const t = this.t();
     switch (this.aviso()) {
       case 'revisar': return t.revisar;
+      case 'sinDatos': return t.sinDatos;
       case 'errores': return t.avisoErrores;
       case 'red': return t.avisoRed;
       case 'cambiado': return t.avisoCambiado;
@@ -315,6 +316,8 @@ export class FormularioPage {
       this.errores.set(e);
       if (Object.keys(e).length) this.aviso.set('revisar');
     }
+    // Pulsó enviar en el email pero su app de correo no mandó las respuestas (email antiguo con POST).
+    if (this.query.get('sin_datos') === '1') this.aviso.set('sinDatos');
   }
 
   /** Valores de la respuesta; los archivos vienen en `datos` o, si no, en `archivos` por campo. */
