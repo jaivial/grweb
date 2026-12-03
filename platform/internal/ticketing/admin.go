@@ -159,7 +159,7 @@ type Entrada struct {
 	Sesion    string      `json:"sesion" doc:"Días de la entrada («Sábado 19 · jornada + Domingo 20 · jornada»)"`
 	SesionIDs []uuid.UUID `json:"sesionIds" doc:"Todos los días de la entrada"`
 	Personas  int         `json:"personas"`
-	Dentro    int         `json:"dentro" doc:"Personas de la entrada que han pasado en el día con más accesos"`
+	Dentro    int         `json:"dentro" doc:"Personas de la entrada que han pasado en el día con más accesos (checkin-buscar devuelve el día del puesto)"`
 	Estado    string      `json:"estado"`
 	Origen    string      `json:"origen"`
 	Manual    bool        `json:"manual"`
