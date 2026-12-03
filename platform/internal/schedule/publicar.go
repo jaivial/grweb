@@ -445,6 +445,8 @@ type aplicarIn struct {
 	AvisarAtletas    bool         `json:"avisarAtletas"`
 	AvisarSeguidores bool         `json:"avisarSeguidores"`
 	Primera          bool         `json:"primera" doc:"Primera publicación (plantilla «Tu horario»)"`
+	Asignado         bool         `json:"asignado,omitempty" doc:"Asignación de un atleta nuevo: la plantilla es «Tu horario» (no tenía horario antes)"`
+	Solo             bool         `json:"solo,omitempty" doc:"Aplica estas asignaciones sin retirar el horario a los demás atletas (un atleta colocado tras aprobar su alta)"`
 }
 
 type aplicarOut struct {

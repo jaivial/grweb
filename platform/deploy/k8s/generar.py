@@ -74,7 +74,7 @@ LLAMADAS = {
     "crm": ["messaging"],
     "messaging": ["ai", "crm", "evo-weai"],
     "raffle": ["crm"],
-    "schedule": ["live", "messaging"],
+    "schedule": ["athletes", "live", "messaging"],
     "ticketing": ["crm"],
     "live": ["juegos", "openlifter", "patrocinio"],
 }
