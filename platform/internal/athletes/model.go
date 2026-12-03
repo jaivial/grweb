@@ -43,6 +43,9 @@ type row struct {
 	PesajeFin        *time.Time `db:"pesaje_fin"`
 	Sesion           string     `db:"sesion"`
 	SesionNivel      string     `db:"sesion_nivel"`
+	SesionGrupo      string     `db:"sesion_grupo"`
+	HorarioAvisado   string     `db:"horario_avisado"`
+	HorarioAvisadoAt *time.Time `db:"horario_avisado_at"`
 	PesoCorporal     *float64   `db:"peso_corporal"`
 	RackSQ           *int       `db:"rack_sq"`
 	RackBP           string     `db:"rack_bp"`
@@ -83,6 +86,7 @@ type row struct {
 
 const selRow = `SELECT a.id, a.competition_id, a.licencia, a.nombre, a.apellidos, a.email::text AS email, a.telefono, a.sexo, a.fecha_nacimiento,
 	a.categoria, a.division, a.club, a.ciudad, a.estado, a.prueba, a.orden_reserva, a.origen, COALESCE(a.jornada::text, '') AS jornada, a.lote, a.hora_inicio, a.pesaje_inicio, a.pesaje_fin, a.sesion, a.sesion_nivel,
+	a.sesion_grupo, a.horario_avisado, a.horario_avisado_at,
 	a.peso_corporal::float8 AS peso_corporal, a.rack_sq, a.rack_bp, a.seguros_bp, a.intento_sq::float8 AS intento_sq, a.intento_bp::float8 AS intento_bp,
 	a.intento_dl::float8 AS intento_dl, a.pesaje_estado, a.pesaje_sugerencia, a.pesado_at, a.pesado_por, a.version, a.created_at, a.updated_at,
 	p.slug, p.foto_url, p.focal_x, p.focal_y, p.frase, p.bio, p.instagram, p.entrenador, p.historial,
