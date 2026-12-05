@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -168,7 +169,7 @@ func (s *Svc) registerFormulariosRespuestas() {
 			escribeProblema(w, s, err)
 			return
 		}
-		filas, err := s.filasRespuestas(req.Context(), cid, f)
+		exp, err := s.filasRespuestas(req.Context(), cid, f)
 		if err != nil {
 			escribeProblema(w, s, err)
 			return
@@ -177,9 +178,9 @@ func (s *Svc) registerFormulariosRespuestas() {
 		var data []byte
 		if xlsx {
 			tipo, nombre = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "formulario-respuestas.xlsx"
-			data, err = xlsxRespuestas(filas)
+			data, err = xlsxRespuestas(exp)
 		} else {
-			data, err = csvRespuestas(filas)
+			data, err = csvRespuestas(exp)
 		}
 		if err != nil {
 			escribeProblema(w, s, err)
@@ -274,36 +275,64 @@ func (s *Svc) respuestaDetalle(ctx context.Context, cid, fid, rid uuid.UUID) (Re
 	return d, nil
 }
 
-// filasRespuestas son las filas de la exportación (la primera es la cabecera): una fila por atleta que ha respondido y
-// una columna por cada campo que admite respuesta del formulario actual.
-func (s *Svc) filasRespuestas(ctx context.Context, cid uuid.UUID, f Formulario) ([][]string, error) {
+// SeccionRespuestas es un bloque de la exportación: las respuestas de una jornada, sesión y grupo del horario.
+type SeccionRespuestas struct {
+	Titulo string
+	Filas  [][]string
+}
+
+// ExportRespuestas es la exportación de respuestas: la cabecera y un bloque por jornada, sesión y grupo.
+type ExportRespuestas struct {
+	Cabecera  []string
+	Secciones []SeccionRespuestas
+}
+
+// filasRespuestas agrupa la exportación por el horario asignado al atleta (jornada, sesión y grupo): solo entran los
+// atletas que han respondido y tienen horario, y cada sección lleva su fecha, hora y sesión en el título.
+func (s *Svc) filasRespuestas(ctx context.Context, cid uuid.UUID, f Formulario) (ExportRespuestas, error) {
 	var campos []formularios.Campo
-	cabecera := []string{"Nombre", "Apellidos", "Club", "Categoría", "Estado", "Porcentaje", "Origen", "Enviado", "Versión"}
+	exp := ExportRespuestas{Cabecera: []string{"Nombre", "Apellidos", "Club", "Categoría", "Estado", "Porcentaje", "Origen", "Enviado", "Versión"}}
 	for _, c := range f.Esquema.Campos {
 		if formularios.AdmiteRespuesta(c.Tipo) {
 			campos = append(campos, c)
-			cabecera = append(cabecera, c.Etiqueta)
+			exp.Cabecera = append(exp.Cabecera, c.Etiqueta)
 		}
 	}
-	rows, err := s.a.DB.Query(ctx, `SELECT a.nombre, a.apellidos, a.club, a.categoria, r.estado, r.porcentaje, r.origen, r.enviado_at, r.version, r.datos
+	loc := madrid
+	if c, err := s.comps.ByID(ctx, cid); err == nil && c.ZonaHoraria != "" {
+		if l, err := time.LoadLocation(c.ZonaHoraria); err == nil {
+			loc = l
+		}
+	}
+	rows, err := s.a.DB.Query(ctx, `SELECT a.nombre, a.apellidos, a.club, a.categoria, r.estado, r.porcentaje, r.origen, r.enviado_at, r.version, r.datos,
+		a.jornada::text, a.hora_inicio, a.sesion_grupo
 		FROM formulario_respuestas r JOIN atletas a ON a.id = r.atleta_id
-		WHERE r.formulario_id = $1 AND r.competition_id = $2 ORDER BY a.apellidos, a.nombre, a.id`, f.ID, cid)
+		WHERE r.formulario_id = $1 AND r.competition_id = $2 AND a.jornada IS NOT NULL
+		ORDER BY a.jornada, a.hora_inicio NULLS LAST, a.apellidos, a.nombre, a.id`, f.ID, cid)
 	if err != nil {
-		return nil, err
+		return exp, err
 	}
 	defer rows.Close()
-	filas := [][]string{cabecera}
+	type seccion struct {
+		titulo        string
+		jornada       string
+		hora          time.Time
+		sesion, grupo int
+		filas         [][]string
+	}
+	porClave := map[string]*seccion{}
 	for rows.Next() {
-		var nombre, apellidos, club, categoria, estado, origen string
+		var nombre, apellidos, club, categoria, estado, origen, jornada, sesionGrupo string
 		var porcentaje, version int
-		var enviado *time.Time
+		var enviado, horaInicio *time.Time
 		var datosRaw []byte
-		if err := rows.Scan(&nombre, &apellidos, &club, &categoria, &estado, &porcentaje, &origen, &enviado, &version, &datosRaw); err != nil {
-			return nil, err
+		if err := rows.Scan(&nombre, &apellidos, &club, &categoria, &estado, &porcentaje, &origen, &enviado, &version, &datosRaw,
+			&jornada, &horaInicio, &sesionGrupo); err != nil {
+			return exp, err
 		}
 		var datos map[string]any
 		if err := json.Unmarshal(datosRaw, &datos); err != nil {
-			return nil, err
+			return exp, err
 		}
 		fila := []string{nombre, apellidos, club, categoria, estado, strconv.Itoa(porcentaje), origen, "", strconv.Itoa(version)}
 		if enviado != nil {
@@ -312,50 +341,133 @@ func (s *Svc) filasRespuestas(ctx context.Context, cid uuid.UUID, f Formulario) 
 		for _, c := range campos {
 			fila = append(fila, valorCSV(c, datos[c.ID]))
 		}
-		filas = append(filas, fila)
+		clave := jornada + "|" + sesionGrupo
+		sec := porClave[clave]
+		if sec == nil {
+			sesion, grupo := numeroSesionGrupo(sesionGrupo)
+			hora := time.Time{}
+			if horaInicio != nil {
+				hora = *horaInicio
+			}
+			sec = &seccion{titulo: tituloSeccion(jornada, horaInicio, sesionGrupo, loc), jornada: jornada, hora: hora, sesion: sesion, grupo: grupo}
+			porClave[clave] = sec
+		}
+		sec.filas = append(sec.filas, fila)
 	}
-	return filas, rows.Err()
+	if err := rows.Err(); err != nil {
+		return exp, err
+	}
+	orden := make([]*seccion, 0, len(porClave))
+	for _, sec := range porClave {
+		orden = append(orden, sec)
+	}
+	sort.SliceStable(orden, func(i, j int) bool {
+		a, b := orden[i], orden[j]
+		if a.jornada != b.jornada {
+			return a.jornada < b.jornada
+		}
+		if !a.hora.Equal(b.hora) {
+			return a.hora.Before(b.hora)
+		}
+		if a.sesion != b.sesion {
+			return a.sesion < b.sesion
+		}
+		return a.grupo < b.grupo
+	})
+	for _, sec := range orden {
+		exp.Secciones = append(exp.Secciones, SeccionRespuestas{Titulo: sec.titulo, Filas: sec.filas})
+	}
+	return exp, nil
 }
 
-// csvRespuestas escribe las filas como CSV (con BOM para que Excel lea bien las tildes).
-func csvRespuestas(filas [][]string) ([]byte, error) {
+// numeroSesionGrupo lee «Sesión 2 · Grupo 3» para ordenar las secciones por número (no por texto).
+func numeroSesionGrupo(s string) (sesion, grupo int) {
+	_, _ = fmt.Sscanf(strings.ReplaceAll(s, " · ", " "), "Sesión %d Grupo %d", &sesion, &grupo)
+	return sesion, grupo
+}
+
+// tituloSeccion es la cabecera de un bloque: día, hora, sesión y grupo del horario.
+func tituloSeccion(jornada string, hora *time.Time, sesionGrupo string, loc *time.Location) string {
+	d, err := time.Parse(time.DateOnly, jornada)
+	if err != nil {
+		return sesionGrupo
+	}
+	t := diasSemana[d.Weekday()] + " " + d.Format("02/01/2006")
+	if hora != nil {
+		t += " · " + hora.In(loc).Format("15:04")
+	}
+	if sesionGrupo != "" {
+		t += " · " + sesionGrupo
+	}
+	return t
+}
+
+// csvRespuestas escribe la exportación como CSV (con BOM para que Excel lea bien las tildes).
+func csvRespuestas(exp ExportRespuestas) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteString("\xEF\xBB\xBF")
 	w := csv.NewWriter(&buf)
-	for i, fila := range filas {
-		if i > 0 {
-			fila = celdasSeguras(fila)
-		}
-		if err := w.Write(fila); err != nil {
+	if err := w.Write(exp.Cabecera); err != nil {
+		return nil, err
+	}
+	for _, sec := range exp.Secciones {
+		if err := w.Write([]string{sec.Titulo}); err != nil {
 			return nil, err
+		}
+		for _, fila := range sec.Filas {
+			if err := w.Write(celdasSeguras(fila)); err != nil {
+				return nil, err
+			}
 		}
 	}
 	w.Flush()
 	return buf.Bytes(), w.Error()
 }
 
-// xlsxRespuestas escribe las filas como Excel: una hoja, cabecera en negrita y fija.
-func xlsxRespuestas(filas [][]string) ([]byte, error) {
+// xlsxRespuestas escribe la exportación como Excel: una hoja, cabecera fija y cada sección en negrita.
+func xlsxRespuestas(exp ExportRespuestas) ([]byte, error) {
 	x := excelize.NewFile()
 	defer x.Close()
 	hoja := x.GetSheetName(0)
-	for i, fila := range filas {
-		celda, _ := excelize.CoordinatesToCellName(1, i+1)
-		vals := make([]any, len(fila))
-		for j, v := range fila {
-			vals[j] = v
-		}
-		if err := x.SetSheetRow(hoja, celda, &vals); err != nil {
+	escribe := func(n int, vals []any) error {
+		celda, _ := excelize.CoordinatesToCellName(1, n)
+		return x.SetSheetRow(hoja, celda, &vals)
+	}
+	cabecera := make([]any, len(exp.Cabecera))
+	for i, v := range exp.Cabecera {
+		cabecera[i] = v
+	}
+	if err := escribe(1, cabecera); err != nil {
+		return nil, err
+	}
+	negrita, _ := x.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true}})
+	seccion, _ := x.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true}, Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"EDEDED"}}})
+	fin, _ := excelize.CoordinatesToCellName(len(exp.Cabecera), 1)
+	_ = x.SetCellStyle(hoja, "A1", fin, negrita)
+	fila := 2
+	for _, sec := range exp.Secciones {
+		if err := escribe(fila, []any{sec.Titulo}); err != nil {
 			return nil, err
 		}
-	}
-	if len(filas) > 0 {
-		fin, _ := excelize.CoordinatesToCellName(len(filas[0]), 1)
-		if st, err := x.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true}}); err == nil {
-			_ = x.SetCellStyle(hoja, "A1", fin, st)
+		ini := fmt.Sprintf("A%d", fila)
+		fin, _ := excelize.CoordinatesToCellName(len(exp.Cabecera), fila)
+		if fin != ini {
+			_ = x.MergeCell(hoja, ini, fin)
 		}
-		_ = x.SetPanes(hoja, &excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"})
+		_ = x.SetCellStyle(hoja, ini, fin, seccion)
+		fila++
+		for _, f := range sec.Filas {
+			vals := make([]any, len(f))
+			for j, v := range f {
+				vals[j] = v
+			}
+			if err := escribe(fila, vals); err != nil {
+				return nil, err
+			}
+			fila++
+		}
 	}
+	_ = x.SetPanes(hoja, &excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"})
 	var buf bytes.Buffer
 	if err := x.Write(&buf); err != nil {
 		return nil, err
