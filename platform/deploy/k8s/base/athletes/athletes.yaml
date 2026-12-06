@@ -195,6 +195,7 @@ spec:
     - from:
         - podSelector: { matchLabels: { grcup.dev/servicio: gateway } }
         - podSelector: { matchLabels: { grcup.dev/servicio: audit } }
+        - podSelector: { matchLabels: { grcup.dev/servicio: cms } }
         - podSelector: { matchLabels: { grcup.dev/servicio: crm } }
         - podSelector: { matchLabels: { grcup.dev/servicio: fans } }
         - podSelector: { matchLabels: { grcup.dev/servicio: juegos } }

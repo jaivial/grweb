@@ -68,7 +68,7 @@ WORKERS = {"juegos-worker": "juegos"}  # name: image (the binary runs `juegos wo
 LLAMADAS = {
     "identity": ["*"],
     "competition": ["ai", "athletes", "chat", "cms", "crm", "donaciones", "fans", "juegos", "live", "messaging", "patrocinio", "raffle", "realtime", "schedule", "ticketing"],
-    "athletes": ["crm", "fans", "live", "openlifter", "schedule"],
+    "athletes": ["cms", "crm", "fans", "juegos", "live", "openlifter", "schedule"],
     "cms": ["athletes", "crm", "ticketing"],
     "fans": ["athletes", "cms"],
     "crm": ["messaging"],
