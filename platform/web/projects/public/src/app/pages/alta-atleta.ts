@@ -598,6 +598,10 @@ export class AltaAtletaPage {
   private jsonLd(titulo: string, descripcion: string): Record<string, unknown> {
     const o = this.seo.origin;
     const c = this.comp.data();
+    // The competition the form is for, as a full event (Search Console rejects a SportsEvent without location /
+    // startDate); without its own @context, it is a node of this @graph.
+    const evento = c ? eventoJsonLd(c, o, this.seo.defaultImage) : undefined;
+    if (evento) delete evento['@context'];
     return {
       '@context': 'https://schema.org',
       '@graph': [
@@ -610,7 +614,7 @@ export class AltaAtletaPage {
           inLanguage: this.i18n.lang(),
           isPartOf: { '@id': o + '/#website' },
           // the competition the form is for: a full event (Search Console rejects a SportsEvent without location / startDate)
-          about: c ? eventoJsonLd(c, o, this.seo.defaultImage) : undefined,
+          about: evento,
         },
         {
           '@type': 'BreadcrumbList',

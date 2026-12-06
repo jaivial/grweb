@@ -86,15 +86,14 @@ func (s *Svc) registerSitemap() {
 		}
 		rows.Close()
 		// Public athlete profiles (the athletes service applies its own rule: confirmed, visible and, for minors, the
-		// guardian's authorisation). They are the bulk of the index and were not in the sitemap.
+		// guardian's authorisation). They are the bulk of the index and were not in the sitemap. If the service does
+		// not answer, the sitemap goes out without them (a hint, not a removal list) instead of failing as a whole.
 		var atletas []struct {
 			Slug    string `json:"slug"`
 			Publico bool   `json:"publico"`
 		}
 		if err := s.athSvc.Do(ctx, http.MethodGet, "/internal/competiciones/"+cid.String()+"/atletas", nil, &atletas); err != nil {
-			s.a.Log.Error("sitemap atletas", "err", err)
-			http.Error(w, "sitemap no disponible", http.StatusServiceUnavailable)
-			return
+			s.a.Log.Warn("sitemap sin atletas", "err", err)
 		}
 		for _, a := range atletas {
 			if a.Publico && a.Slug != "" {
