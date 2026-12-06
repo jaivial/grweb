@@ -13,7 +13,7 @@ import { COMPETITION_SLUG, Competition, FalloApi, esLimitado } from '../core/com
 import type { Entradas } from '../core/entradas';
 import type { Horarios } from '../core/horarios';
 import { JuegosEnVivo } from '../core/juegos';
-import { Seo } from '../core/seo';
+import { Seo, eventoJsonLd, ofertaGratis } from '../core/seo';
 import { I18n, LocPipe } from '../core/i18n';
 import { BarraCta, Footer, Navbar } from '../layout/layout';
 import { CookiesBanner, VideoConsentido } from '../layout/cookies';
@@ -223,26 +223,7 @@ export class HomePage {
         title: this.t().seoTitulo('GRS Cup 2', c?.sede?.ciudad || 'Almussafes'),
         description: this.t().seoTexto(nombre, c?.evento?.nivel ?? '', c?.fechaInicio ? this.fechaLarga(c.fechaInicio) : '', c?.sede?.nombre ?? 'Almussafes'),
         path: '/',
-        jsonLd: c
-          ? {
-              '@context': 'https://schema.org',
-              '@type': 'SportsEvent',
-              name: nombre,
-              sport: 'Powerlifting',
-              startDate: c.fechaInicio,
-              endDate: c.fechaFin ?? c.fechaInicio,
-              eventStatus: 'https://schema.org/EventScheduled',
-              eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-              location: {
-                '@type': 'Place',
-                name: c.sede.nombre,
-                address: { '@type': 'PostalAddress', streetAddress: c.sede.direccion, postalCode: c.sede.cp, addressLocality: c.sede.ciudad, addressRegion: c.sede.provincia, addressCountry: 'ES' },
-              },
-              organizer: { '@type': 'Organization', name: c.evento.organizador || 'GR Strength', url: this.seo.origin },
-              image: this.seo.defaultImage,
-              offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR', availability: 'https://schema.org/InStock', url: this.seo.origin + '/entradas' },
-            }
-          : undefined,
+        jsonLd: c ? eventoJsonLd(c, this.seo.origin, this.seo.defaultImage, { offers: ofertaGratis(this.seo.origin) }) : undefined,
       });
     }));
 

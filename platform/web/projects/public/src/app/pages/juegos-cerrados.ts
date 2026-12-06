@@ -5,6 +5,7 @@ import { GrButton, GrIcon, GrSkeleton } from '@grcup/ui';
 import { FanSession } from '../core/fan';
 import { I18n, LocPipe } from '../core/i18n';
 import { JuegosEnVivo, JuegosEstado } from '../core/juegos';
+import { Seo } from '../core/seo';
 import { Page } from '../layout/page';
 
 const T = {
@@ -14,6 +15,8 @@ const T = {
     directo: 'Ir al directo', como: 'Cómo se juega', nunca: 'Monedas de juego: nunca se compran con dinero.',
     entraTitulo: 'Inicia sesión para jugar', entraTexto: 'La porra y el GRS Fantasy son para cuentas del directo. Entra como atleta o como público para ver los mercados y jugar con tus monedas.',
     entrar: 'Iniciar sesión',
+    seoPorra: 'Porra · GRS Cup', seoPorraDesc: 'Haz tu porra con monedas de juego en la GRS Cup: elige atleta en cada mercado y sigue en vivo a los más apostados.',
+    seoJuego: 'Juegos · GRS Cup', seoJuegoDesc: 'Porra y GRS Fantasy de la GRS Cup: juegos con monedas virtuales para las cuentas del directo.',
   },
   en: {
     titulo: 'GRS Pool and GRS Fantasy', eyebrow: 'Live games', cerrados: 'The games are not open yet',
@@ -21,6 +24,8 @@ const T = {
     directo: 'Go to the live stream', como: 'How to play', nunca: 'Game coins: never bought with money.',
     entraTitulo: 'Sign in to play', entraTexto: 'The pool and GRS Fantasy are for live-stream accounts. Sign in as an athlete or as a spectator to see the markets and play with your coins.',
     entrar: 'Sign in',
+    seoPorra: 'Betting pool · GRS Cup', seoPorraDesc: 'Make your pick with game coins at the GRS Cup: choose an athlete in each market and follow the most backed ones live.',
+    seoJuego: 'Games · GRS Cup', seoJuegoDesc: 'GRS Cup pool and GRS Fantasy: games with virtual coins for live-stream accounts.',
   },
 };
 
@@ -104,6 +109,13 @@ export class JuegosPuerta {
   protected readonly aviso = computed(() => (this.estado.config() || this.vivo.activo() !== null ? this.estado.cerrados() : this.inicial));
 
   constructor() {
+    // A crawler never has a session, so the gate is what it sees: without this the page kept the home title and no
+    // canonical (Search Console: «duplicate without canonical»). /porra is the public landing of the game; the other
+    // screens behind the gate are personal (my bets, my team, a league…) and stay out of the index.
+    const seo = inject(Seo);
+    const ruta = this.router.url.split(/[?#]/)[0].replace(/^\/en(?=\/|$)/, '') || '/';
+    if (ruta === '/porra') seo.set({ title: this.t().seoPorra, description: this.t().seoPorraDesc, path: '/porra' });
+    else seo.set({ title: this.t().seoJuego, description: this.t().seoJuegoDesc, path: ruta, robots: 'noindex, follow' });
     // the server renders the right side (SSR waits for the config) and hands it over; the browser always re-reads it
     const browser = isPlatformBrowser(inject(PLATFORM_ID));
     const ts = inject(TransferState);

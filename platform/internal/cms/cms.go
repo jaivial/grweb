@@ -46,6 +46,7 @@ type Svc struct {
 	a        *app.App
 	comp     *svcclient.Client
 	fansSvc  *svcclient.Client
+	athSvc   *svcclient.Client
 	cache    *cache.Cache
 	mediaDir string
 	webURL   string // public web (links in emails)
@@ -69,6 +70,7 @@ func (s *Svc) init(a *app.App) {
 	s.a = a
 	s.comp = svcclient.New(config.Str("UPSTREAM_COMPETITION", "http://competition:8080"), "cms", "competition", a.Cfg.InternalToken)
 	s.fansSvc = svcclient.New(config.Str("UPSTREAM_FANS", "http://fans:8080"), "cms", "fans", a.Cfg.InternalToken)
+	s.athSvc = svcclient.New(config.Str("UPSTREAM_ATHLETES", "http://athletes:8080"), "cms", "athletes", a.Cfg.InternalToken)
 	s.comps = compref.New(s.comp, a.Log)
 	s.cache = &cache.Cache{R: a.Redis, Prefix: a.Keys.Of("cache", "cms", "")}
 	s.mediaDir = config.Str("MEDIA_DIR", "/data/medios")
