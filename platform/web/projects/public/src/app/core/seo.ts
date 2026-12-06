@@ -36,6 +36,47 @@ export function tituloConMarca(t: string): string {
   return !base || /^(GR Strength Cup|GRS? Cup(?: 2)?)$/i.test(base) ? MARCA : base + ' · ' + MARCA;
 }
 
+/** The competition fields a SportsEvent needs (CompeticionPublica fits). */
+export interface EventoCompeticion {
+  nombre: string;
+  fechaInicio?: string;
+  fechaFin?: string;
+  sede: { nombre: string; direccion: string; cp: string; ciudad: string; provincia: string };
+  evento: { descripcion: string; organizador: string };
+}
+
+/**
+ * SportsEvent of the competition with everything Search Console asks for: `location` and `startDate` are required
+ * (without them the item is invalid) and `description`, `image`, `eventStatus` and `organizer` are recommended.
+ * `extra` overrides or adds fields (sub-events, offers…).
+ */
+export function eventoJsonLd(c: EventoCompeticion, origin: string, image: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'SportsEvent',
+    name: c.nombre,
+    sport: 'Powerlifting',
+    description: c.evento.descripcion,
+    startDate: c.fechaInicio,
+    endDate: c.fechaFin ?? c.fechaInicio,
+    eventStatus: 'https://schema.org/EventScheduled',
+    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+    location: {
+      '@type': 'Place',
+      name: c.sede.nombre,
+      address: { '@type': 'PostalAddress', streetAddress: c.sede.direccion, postalCode: c.sede.cp, addressLocality: c.sede.ciudad, addressRegion: c.sede.provincia, addressCountry: 'ES' },
+    },
+    organizer: { '@type': 'Organization', name: c.evento.organizador || 'GR Strength', url: origin },
+    image,
+    ...extra,
+  };
+}
+
+/** Free tickets of the current edition (the entry is reserved, not paid). */
+export function ofertaGratis(origin: string): Record<string, unknown> {
+  return { '@type': 'Offer', price: '0', priceCurrency: 'EUR', availability: 'https://schema.org/InStock', url: origin + '/entradas' };
+}
+
 /** Title, description, canonical, Open Graph / Twitter and JSON-LD per page (SEO plan of the design). */
 @Injectable({ providedIn: 'root' })
 export class Seo {

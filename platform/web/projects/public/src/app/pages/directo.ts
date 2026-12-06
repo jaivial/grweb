@@ -12,7 +12,7 @@ import { COMPETITION_SLUG, FalloApi, type CompeticionPublica } from '../core/com
 import { DirectoPublic, MOV, MOV_EN, ORD, ORD_EN, catCorta, catLarga, embed, gl, kg, pesoIntento, type Categoria, type Directo, type Edicion, type EnPlataforma, type Fila, type Pantalla, type ResultadosPublicos } from '../core/directo';
 import { ICS_URL } from '../core/horarios';
 import { DivisionPipe, I18n, LocPipe, divisionEn } from '../core/i18n';
-import { Seo } from '../core/seo';
+import { Seo, eventoJsonLd } from '../core/seo';
 import { GrCabecera } from '../home/bloques';
 import { Lightbox } from '../layout/lightbox';
 import { Footer, Navbar } from '../layout/layout';
@@ -839,8 +839,7 @@ export class EdicionPage {
         && !(this.anio() === '2025' && /almussafes/i.test(p.nombre))));
       if (c) {
         await applySeo(this.cms, seo, '/ediciones/' + this.anio(), this.t().seoT(this.anio()), this.t().seoD(fechas(c.fechaInicio, c.fechaFin, this.i18n.locale()), c.sede.ciudad, c.evento.descripcion), this.cartel() || undefined, {
-          jsonLd: { '@context': 'https://schema.org', '@type': 'SportsEvent', name: c.nombre, sport: 'Powerlifting', startDate: c.fechaInicio, endDate: c.fechaFin, eventStatus: 'https://schema.org/EventScheduled',
-            location: { '@type': 'Place', name: c.sede.nombre, address: c.sede.ciudad }, organizer: { '@type': 'Organization', name: c.evento.organizador } },
+          jsonLd: eventoJsonLd(c, seo.origin, this.cartel() || seo.defaultImage),
         });
       }
     });

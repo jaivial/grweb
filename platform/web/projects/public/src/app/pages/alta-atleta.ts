@@ -9,7 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { AltchaConfig } from '../core/altcha';
 import { Cms } from '../core/cms';
 import { Competition, COMPETITION_SLUG } from '../core/competition';
-import { Seo } from '../core/seo';
+import { Seo, eventoJsonLd } from '../core/seo';
 import { errorEn } from '../core/errores';
 import { CATEGORIAS_IPF, cat } from '../core/atletas';
 import { I18n, LocPipe, idiomaActual } from '../core/i18n';
@@ -597,6 +597,7 @@ export class AltaAtletaPage {
   /** JSON-LD de la página: WebPage + BreadcrumbList + FAQPage (CONTRATOS §1, R4 §3.4). */
   private jsonLd(titulo: string, descripcion: string): Record<string, unknown> {
     const o = this.seo.origin;
+    const c = this.comp.data();
     return {
       '@context': 'https://schema.org',
       '@graph': [
@@ -608,7 +609,8 @@ export class AltaAtletaPage {
           description: descripcion,
           inLanguage: this.i18n.lang(),
           isPartOf: { '@id': o + '/#website' },
-          about: { '@type': 'SportsEvent', name: competicionNombre(this.comp.data()) },
+          // the competition the form is for: a full event (Search Console rejects a SportsEvent without location / startDate)
+          about: c ? eventoJsonLd(c, o, this.seo.defaultImage) : undefined,
         },
         {
           '@type': 'BreadcrumbList',
@@ -954,11 +956,6 @@ export class AltaAtletaPage {
       /* borrador ilegible: se empieza de cero */
     }
   }
-}
-
-/** Nombre de la competición (para el JSON-LD). */
-function competicionNombre(c: { nombre?: string } | null): string {
-  return c?.nombre || 'GRS Cup 2026';
 }
 
 const T_ES = {
