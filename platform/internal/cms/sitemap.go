@@ -7,9 +7,10 @@ import (
 	"time"
 )
 
-// sitemapRutas are the public routes of the web (Figma 20 · arquitectura SEO). Published pages, blog posts and
-// sections are added from the database; routes marked not indexable in «seo» are left out.
-var sitemapRutas = []string{"/", "/en", "/categorias-de-peso", "/marcas-minimas", "/reglamento", "/preguntas-frecuentes",
+// sitemapRutas are the public routes of the web (Figma 20 · arquitectura SEO), in Spanish; every entry is written
+// twice (es and /en) with its hreflang trio. Published pages, blog posts, sections and the public athlete profiles
+// are added from the database; routes marked not indexable in «seo» are left out.
+var sitemapRutas = []string{"/", "/categorias-de-peso", "/marcas-minimas", "/reglamento", "/preguntas-frecuentes",
 	"/atletas", "/participantes", "/horarios", "/entradas", "/sorteo", "/en-directo", "/resultados", "/resultados/2025",
 	"/ediciones/2025", "/publico", "/patrocinadores", "/galeria", "/voluntarios", "/como-llegar",
 	"/donde-dormir-y-comer", "/mapa-de-accesos", "/blog", "/privacidad", "/terminos", "/cookies", "/consentimiento-datos",
@@ -41,11 +42,12 @@ func (s *Svc) registerSitemap() {
 	s.a.Mux.HandleFunc("GET /api/sitemap", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		q := r.URL.Query()
-		cid, err := s.cidFor(ctx, q.Get("competicion"))
+		c, err := s.comps.Public(ctx, q.Get("competicion"))
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
+		cid := c.ID
 		origen := q.Get("origen")
 		if !origenRe.MatchString(origen) {
 			origen = "https://grscup.com"
@@ -62,6 +64,8 @@ func (s *Svc) registerSitemap() {
 		}
 		rutas := append([]string{}, sitemapRutas...)
 		lastmod, noindex := map[string]time.Time{}, map[string]bool{}
+		// Athlete profiles have no date of their own here: no <lastmod> (better none than an invented one).
+		sinFecha := map[string]bool{}
 		var ultimo time.Time // routes with no dated content of their own: the latest content change
 		for rows.Next() {
 			var ruta string
@@ -81,6 +85,23 @@ func (s *Svc) registerSitemap() {
 			}
 		}
 		rows.Close()
+		// Public athlete profiles (the athletes service applies its own rule: confirmed, visible and, for minors, the
+		// guardian's authorisation). They are the bulk of the index and were not in the sitemap.
+		var atletas []struct {
+			Slug    string `json:"slug"`
+			Publico bool   `json:"publico"`
+		}
+		if err := s.athSvc.Do(ctx, http.MethodGet, "/internal/competiciones/"+cid.String()+"/atletas", nil, &atletas); err != nil {
+			s.a.Log.Error("sitemap atletas", "err", err)
+			http.Error(w, "sitemap no disponible", http.StatusServiceUnavailable)
+			return
+		}
+		for _, a := range atletas {
+			if a.Publico && a.Slug != "" {
+				rutas = append(rutas, "/atletas/"+a.Slug)
+				sinFecha["/atletas/"+a.Slug] = true
+			}
+		}
 		out := urlset{NS: "http://www.sitemaps.org/schemas/sitemap/0.9", XHTML: "http://www.w3.org/1999/xhtml"}
 		vistos := map[string]bool{}
 		for _, ruta := range rutas {
@@ -88,16 +109,22 @@ func (s *Svc) registerSitemap() {
 				continue
 			}
 			vistos[ruta] = true
-			u := smURL{Loc: origen + ruta}
+			en := "/en" + ruta
+			if ruta == "/" {
+				en = "/en"
+			}
+			alt := []smLink{{"alternate", "es", origen + ruta}, {"alternate", "en", origen + en}, {"alternate", "x-default", origen + ruta}}
+			fecha := ultimo
 			if at, ok := lastmod[ruta]; ok {
-				u.Lastmod = at.Format("2006-01-02")
-			} else if !ultimo.IsZero() {
-				u.Lastmod = ultimo.Format("2006-01-02")
+				fecha = at
 			}
-			if ruta == "/" || ruta == "/en" {
-				u.Links = []smLink{{"alternate", "es", origen + "/"}, {"alternate", "en", origen + "/en"}, {"alternate", "x-default", origen + "/"}}
+			for _, loc := range []string{ruta, en} {
+				u := smURL{Loc: origen + loc, Links: alt}
+				if !sinFecha[ruta] && !fecha.IsZero() {
+					u.Lastmod = fecha.Format("2006-01-02")
+				}
+				out.URLs = append(out.URLs, u)
 			}
-			out.URLs = append(out.URLs, u)
 		}
 		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=3600")
