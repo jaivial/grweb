@@ -8,7 +8,7 @@ import { Cms } from '../core/cms';
 import { COMPETITION_SLUG, Competition, FalloApi } from '../core/competition';
 import { EVENTOS_HORARIOS, HorariosPublic, ICS_URL, type Horarios, type PubAtleta, type PubDia, type PubHorario } from '../core/horarios';
 import { DivisionPipe, I18n, LocPipe, divisionEn } from '../core/i18n';
-import { Seo } from '../core/seo';
+import { Seo, eventoJsonLd, ofertaGratis } from '../core/seo';
 import { Newsletter } from '../layout/newsletter';
 import { Page } from '../layout/page';
 import { Fav } from './atletas';
@@ -321,11 +321,23 @@ export class HorariosPage {
       await applySeo(cms, seo, '/horarios', t.seoTitulo,
         h?.publicado ? t.seoPub : t.seoNo, undefined,
         h?.publicado && c ? {
-          jsonLd: {
-            '@context': 'https://schema.org', '@type': 'SportsEvent', name: c.nombre, sport: 'Powerlifting', startDate: c.fechaInicio, endDate: c.fechaFin,
-            location: { '@type': 'Place', name: c.sede.nombre, address: `${c.sede.direccion}, ${c.sede.cp} ${c.sede.ciudad}` },
-            subEvent: hs.map((f) => ({ '@type': 'SportsEvent', name: `${t.sexo(f.sexo)} ${pesos(f)}`, startDate: f.inicio, endDate: f.fin, sport: 'Powerlifting' })),
-          },
+          jsonLd: (() => {
+            const base = eventoJsonLd(c, seo.origin, seo.defaultImage);
+            const { '@context': _ctx, ...evento } = base;
+            return {
+              ...base,
+              offers: ofertaGratis(seo.origin),
+              // every session is an event of its own: Google requires location and startDate on each one too
+              subEvent: hs.map((f) => ({
+                ...evento,
+                name: `${t.sexo(f.sexo)} ${pesos(f)}`,
+                description: `${t.sexo(f.sexo)} ${pesos(f)} · ${c.nombre}`,
+                startDate: f.inicio,
+                endDate: f.fin,
+                offers: ofertaGratis(seo.origin),
+              })),
+            };
+          })(),
         } : {});
     });
     effect(() => {
