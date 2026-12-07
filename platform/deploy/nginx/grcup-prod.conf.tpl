@@ -55,6 +55,20 @@ server {
         proxy_pass http://grcup_gateway;
         include /etc/nginx/snippets/grcup-proxy.conf;
     }
+    # SEO (2026-12-07): serve robots.txt from a static file until the web ships the same content
+    # from server.ts (the old Allow had a trailing $, so every horarios.ics?atletas= URL fell under
+    # Disallow /api/ and showed up 146 times as «Blocked by robots.txt» in Search Console). The
+    # calendars are crawled but never indexed (X-Robots-Tag), so they do not pollute the index.
+    location = /robots.txt {
+        root /var/www/grscup-robots;
+    }
+    location ~* ^/api/competiciones/[^/]+/horarios\.ics$ {
+        add_header X-Robots-Tag "noindex" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        proxy_pass http://grcup_gateway;
+        include /etc/nginx/snippets/grcup-proxy.conf;
+    }
     location /api/ {
         proxy_pass http://grcup_gateway;
         include /etc/nginx/snippets/grcup-proxy.conf;
