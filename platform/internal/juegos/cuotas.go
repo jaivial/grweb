@@ -77,6 +77,20 @@ func (s *Svc) perfiles(ctx context.Context, cid uuid.UUID) map[uuid.UUID]perfilA
 		for _, a := range ats {
 			out[a.ID] = perfilAtleta{SQ: a.Marcas.SQ, BP: a.Marcas.BP, DL: a.Marcas.DL, Total: a.TotalPrevisto, Peso: a.PesoCorporal, Sexo: a.Sexo, Categoria: a.Categoria}
 		}
+		// «Total previo» de la hoja AEP: manda sobre el total del perfil (hay perfiles vacíos o con marcas
+		// imprecisas). Solo da forma a la base de las cuotas: las apuestas siguen pesando encima.
+		previos, err := previosDe(ctx, s.a.DB, cid)
+		if err != nil {
+			s.a.Log.Warn("previos AEP de la porra", "cid", cid, "err", err)
+		} else {
+			for id, total := range previos {
+				if p, ok := out[id]; ok {
+					t := total
+					p.Total = &t
+					out[id] = p
+				}
+			}
+		}
 		return out, nil
 	})
 	if err != nil {
@@ -84,6 +98,27 @@ func (s *Svc) perfiles(ctx context.Context, cid uuid.UUID) map[uuid.UUID]perfilA
 		return nil
 	}
 	return v.(map[uuid.UUID]perfilAtleta)
+}
+
+// previosDe reads the AEP-sheet totals that override the profiles (empty when there are none).
+func previosDe(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, cid uuid.UUID) (map[uuid.UUID]float64, error) {
+	rows, err := q.Query(ctx, `SELECT atleta_id, total FROM mercados_previos WHERE competition_id = $1`, cid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]float64{}
+	for rows.Next() {
+		var id uuid.UUID
+		var total float64
+		if err := rows.Scan(&id, &total); err != nil {
+			return nil, err
+		}
+		out[id] = total
+	}
+	return out, rows.Err()
 }
 
 func pos(v *float64) (float64, bool) {
