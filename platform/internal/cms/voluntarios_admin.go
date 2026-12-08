@@ -1,8 +1,11 @@
 package cms
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -13,8 +16,11 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/go-pdf/fpdf"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/xuri/excelize/v2"
+	"golang.org/x/text/encoding/charmap"
 
 	"github.com/jaivial/grweb/platform/pkg/auth"
 	"github.com/jaivial/grweb/platform/pkg/events"
@@ -285,6 +291,347 @@ func (s *Svc) registerVoluntariosAdmin() {
 			})
 			return out, err
 		})
+
+	// La exportación del equipo es un fichero (CSV, Excel o PDF): handler plano con las cabeceras de descarga,
+	// como la exportación de respuestas de formularios. Siempre lleva el turno: solo sale quien tiene puesto y
+	// turno asignados, agrupado en una sección por puesto (el tipo de voluntariado).
+	exportaVoluntarios := func(w http.ResponseWriter, req *http.Request, ext string) {
+		cid, err := uuid.Parse(req.PathValue("cid"))
+		if err != nil {
+			http.NotFound(w, req)
+			return
+		}
+		exp, err := func() (exportVoluntarios, error) {
+			if _, err := auth.Require(req.Context(), cid.String(), "web.editar"); err != nil {
+				return exportVoluntarios{}, err
+			}
+			return s.equipoExportar(req.Context(), cid)
+		}()
+		if err == nil {
+			var data []byte
+			tipo, nombre := "text/csv; charset=utf-8", "voluntarios-equipo.csv"
+			switch ext {
+			case "xlsx":
+				tipo, nombre = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "voluntarios-equipo.xlsx"
+				data, err = xlsxVoluntarios(exp)
+			case "pdf":
+				tipo, nombre = "application/pdf", "voluntarios-equipo.pdf"
+				data, err = pdfVoluntarios(exp)
+			default:
+				data, err = csvVoluntarios(exp)
+			}
+			if err == nil {
+				w.Header().Set("Content-Type", tipo)
+				w.Header().Set("Content-Disposition", `attachment; filename="`+nombre+`"`)
+				w.Header().Set("Cache-Control", "no-store")
+				_, _ = w.Write(data)
+				return
+			}
+		}
+		if pe, ok := err.(*problem.Error); ok {
+			problem.Write(w, pe)
+		} else {
+			problem.Write(w, problem.Internal())
+		}
+	}
+	for _, ext := range []string{"csv", "xlsx", "pdf"} {
+		s.a.Mux.HandleFunc("GET /api/admin/competiciones/{cid}/voluntarios/exportar."+ext, func(w http.ResponseWriter, req *http.Request) {
+			exportaVoluntarios(w, req, ext)
+		})
+	}
+}
+
+// ---- exportación del equipo (CSV, Excel y PDF): una sección por tipo de voluntariado, siempre con el turno ----
+
+// seccionVoluntarios es un bloque de la exportación: el equipo confirmado de un puesto.
+type seccionVoluntarios struct {
+	Titulo string
+	Filas  [][]string
+}
+
+// exportVoluntarios es la exportación del equipo: la cabecera y una sección por puesto. Solo entra quien tiene
+// puesto y turno asignados (los que faltan por asignar se quedan fuera: no hay descarga «sin turno»).
+type exportVoluntarios struct {
+	Cabecera  []string
+	Secciones []seccionVoluntarios
+}
+
+// equipoExportar lee el equipo confirmado con puesto y turno, agrupado por puesto en el orden del backoffice.
+func (s *Svc) equipoExportar(ctx context.Context, cid uuid.UUID) (exportVoluntarios, error) {
+	exp := exportVoluntarios{Cabecera: []string{"Turno", "Nombre", "Email", "Teléfono", "Responsable", "Menor"}}
+	rows, err := s.a.DB.Query(ctx, `SELECT puesto, turno, nombre, email::text, telefono, responsable, es_menor FROM voluntarios
+		WHERE competition_id = $1 AND estado = 'confirmado' AND puesto <> '' AND turno <> '' ORDER BY puesto, turno, nombre`, cid)
+	if err != nil {
+		return exp, err
+	}
+	defer rows.Close()
+	porPuesto := map[string][][]string{}
+	for rows.Next() {
+		var puesto, turno, nombre, email, telefono, responsable, menor string
+		var esMenor bool
+		if err := rows.Scan(&puesto, &turno, &nombre, &email, &telefono, &responsable, &esMenor); err != nil {
+			return exp, err
+		}
+		if esMenor {
+			menor = "sí"
+		} else {
+			menor = "no"
+		}
+		porPuesto[puesto] = append(porPuesto[puesto], []string{turno, nombre, email, telefono, responsable, menor})
+	}
+	if err := rows.Err(); err != nil {
+		return exp, err
+	}
+	for _, rol := range ordenRoles {
+		filas := porPuesto[rol]
+		if len(filas) == 0 {
+			continue
+		}
+		titulo := rolesVoluntario[rol]
+		if len(filas) == 1 {
+			titulo += " (1 persona)"
+		} else {
+			titulo += fmt.Sprintf(" (%d personas)", len(filas))
+		}
+		exp.Secciones = append(exp.Secciones, seccionVoluntarios{Titulo: titulo, Filas: filas})
+	}
+	return exp, nil
+}
+
+// csvVoluntarios escribe la exportación como CSV (con BOM para que Excel lea bien las tildes y «;» para que las
+// columnas caigan en su sitio al abrirlo).
+func csvVoluntarios(exp exportVoluntarios) ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteString("\uFEFF")
+	w := csv.NewWriter(&buf)
+	w.Comma = ';'
+	if err := w.Write(exp.Cabecera); err != nil {
+		return nil, err
+	}
+	for _, sec := range exp.Secciones {
+		if err := w.Write([]string{sec.Titulo}); err != nil {
+			return nil, err
+		}
+		for _, fila := range sec.Filas {
+			if err := w.Write(celdasVoluntarias(fila)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	w.Flush()
+	return buf.Bytes(), w.Error()
+}
+
+// xlsxVoluntarios escribe la exportación como Excel: una hoja, cabecera fija congelada y cada puesto como una
+// sección en negrita.
+func xlsxVoluntarios(exp exportVoluntarios) ([]byte, error) {
+	x := excelize.NewFile()
+	defer x.Close()
+	hoja := x.GetSheetName(0)
+	escribe := func(n int, vals []any) error {
+		celda, _ := excelize.CoordinatesToCellName(1, n)
+		return x.SetSheetRow(hoja, celda, &vals)
+	}
+	cabecera := make([]any, len(exp.Cabecera))
+	for i, v := range exp.Cabecera {
+		cabecera[i] = v
+	}
+	if err := escribe(1, cabecera); err != nil {
+		return nil, err
+	}
+	negrita, _ := x.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true}})
+	seccion, _ := x.NewStyle(&excelize.Style{Font: &excelize.Font{Bold: true}, Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"EDEDED"}}})
+	fin, _ := excelize.CoordinatesToCellName(len(exp.Cabecera), 1)
+	_ = x.SetCellStyle(hoja, "A1", fin, negrita)
+	fila := 2
+	for _, sec := range exp.Secciones {
+		if err := escribe(fila, []any{sec.Titulo}); err != nil {
+			return nil, err
+		}
+		ini := fmt.Sprintf("A%d", fila)
+		fin, _ := excelize.CoordinatesToCellName(len(exp.Cabecera), fila)
+		if fin != ini {
+			_ = x.MergeCell(hoja, ini, fin)
+		}
+		_ = x.SetCellStyle(hoja, ini, fin, seccion)
+		fila++
+		for _, f := range sec.Filas {
+			vals := make([]any, len(f))
+			for j, v := range f {
+				vals[j] = v
+			}
+			if err := escribe(fila, vals); err != nil {
+				return nil, err
+			}
+			fila++
+		}
+	}
+	_ = x.SetPanes(hoja, &excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"})
+	var buf bytes.Buffer
+	if err := x.Write(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// pdfVoluntarios escribe la exportación como PDF: una tabla por puesto, lista para imprimir la hoja del día.
+func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
+	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.SetTitle("Voluntarios · equipo por puesto", true)
+	pdf.SetMargins(12, 12, 12)
+	pdf.SetAutoPageBreak(true, 14)
+	// la primera página hay que abrirla antes de dibujar: sin AddPage el contenido se escribe
+	// fuera del documento y el PDF sale sin la cabecera «%PDF-» (inválido para los visores)
+	pdf.AddPage()
+	const (
+		altoLinea  = 4.2
+		anchoTabla = 186.0 // A4 (210 mm) menos los márgenes (12 y 12)
+	)
+	anchos := []float64{38, 36, 50, 28, 22, 12}
+	limite := func() float64 { _, h := pdf.GetPageSize(); return h - 14 }()
+
+	// altoDe mide la fila con la fuente que la va a pintar: las celdas largas (emails, turnos con «–»)
+	// parten en varias líneas. La estimación es conservadora (mide un poco más estrecho de lo que
+	// MultiCell escribirá) para que una fila nunca se pise con la siguiente.
+	altoDe := func(fila []string, estilo string, tamano float64) float64 {
+		pdf.SetFont("Helvetica", estilo, tamano)
+		alto := altoLinea
+		for i, c := range fila {
+			if n := lineasPDF(pdf, c, anchos[i]-4); float64(n)*altoLinea > alto {
+				alto = float64(n) * altoLinea
+			}
+		}
+		return alto + 1.4
+	}
+
+	cabeceraTabla := func() {
+		pdf.SetFont("Helvetica", "B", 8)
+		pdf.SetFillColor(237, 237, 237)
+		for i, c := range exp.Cabecera {
+			pdf.CellFormat(anchos[i], 6, aCp1252(c), "1", 0, "L", true, 0, "")
+		}
+		pdf.Ln(-1)
+	}
+
+	filaPDF := func(fila []string) {
+		alto := altoDe(fila, "", 8)
+		if pdf.GetY()+alto > limite {
+			pdf.AddPage()
+		}
+		x0, y0 := pdf.GetX(), pdf.GetY()
+		x := x0
+		pdf.SetFont("Helvetica", "", 8)
+		for i, c := range fila {
+			pdf.Rect(x, y0, anchos[i], alto, "D")
+			pdf.SetXY(x+1, y0+0.7)
+			pdf.MultiCell(anchos[i]-2, altoLinea, aCp1252(c), "", "L", false)
+			x += anchos[i]
+		}
+		pdf.SetXY(x0, y0+alto)
+	}
+
+	pdf.SetFont("Helvetica", "B", 14)
+	pdf.CellFormat(0, 8, aCp1252("Voluntarios · equipo por puesto"), "", 1, "L", false, 0, "")
+	total := 0
+	for _, sec := range exp.Secciones {
+		total += len(sec.Filas)
+	}
+	pdf.SetFont("Helvetica", "", 9)
+	pdf.SetTextColor(110, 110, 110)
+	subtitulo := fmt.Sprintf("Generado el %s · %d personas con puesto y turno", time.Now().Format("02/01/2006 15:04"), total)
+	if total == 1 {
+		subtitulo = fmt.Sprintf("Generado el %s · 1 persona con puesto y turno", time.Now().Format("02/01/2006 15:04"))
+	}
+	pdf.CellFormat(0, 6, aCp1252(subtitulo), "", 1, "L", false, 0, "")
+	pdf.SetTextColor(0, 0, 0)
+	pdf.Ln(2)
+
+	if len(exp.Secciones) == 0 {
+		pdf.SetFont("Helvetica", "", 9)
+		pdf.MultiCell(anchoTabla, 5, aCp1252("Aún no hay nadie confirmado con puesto y turno asignados."), "", "L", false)
+	}
+	for _, sec := range exp.Secciones {
+		// la sección no queda huérfana: título, cabecera y la primera fila caben juntas (o página nueva)
+		if pdf.GetY()+13+6+altoDe(sec.Filas[0], "", 8) > limite {
+			pdf.AddPage()
+		}
+		pdf.Ln(3)
+		pdf.SetFont("Helvetica", "B", 10)
+		pdf.CellFormat(0, 7, aCp1252(sec.Titulo), "", 1, "L", false, 0, "")
+		cabeceraTabla()
+		for _, f := range sec.Filas {
+			filaPDF(f)
+		}
+	}
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// aCp1252 convierte el texto UTF-8 a los bytes CP1252 de las fuentes core de fpdf (el render de fpdf
+// no convierte, y sin esto «Voluntarios · …» sale con los bytes UTF-8 crudos bajo WinAnsiEncoding:
+// «Â·» en el PDF). Los caracteres sin equivalente caen al byte de sustitución.
+func aCp1252(txt string) string {
+	if b, err := charmap.Windows1252.NewEncoder().String(txt); err == nil {
+		return b
+	}
+	return txt
+}
+
+// lineasPDF estima las líneas en las que MultiCell partirá txt dentro de w con la fuente actual.
+// fpdf renderiza las fuentes core sobre bytes CP1252, pero SplitText paniquea con runas fuera de ese
+// rango (p. ej. el «–» de los turnos): aquí se convierte igual que hace el render y se mide con
+// GetStringWidth, que trabaja sobre bytes y no se sale del mapa de anchos.
+func lineasPDF(pdf *fpdf.Fpdf, txt string, w float64) int {
+	s := aCp1252(txt)
+	partir := func(palabra string) []string { // una palabra más ancha que la celda, en trozos que caben
+		var trozos []string
+		for pdf.GetStringWidth(palabra) > w && len(palabra) > 1 {
+			corte := len(palabra)
+			for corte > 1 && pdf.GetStringWidth(palabra[:corte]) > w {
+				corte--
+			}
+			trozos = append(trozos, palabra[:corte])
+			palabra = palabra[corte:]
+		}
+		if palabra != "" {
+			trozos = append(trozos, palabra)
+		}
+		return trozos
+	}
+	lineas, actual := 0, ""
+	for _, palabra := range strings.SplitAfter(s, " ") {
+		if palabra == "" {
+			continue
+		}
+		for _, trozo := range partir(palabra) {
+			if actual == "" {
+				actual = trozo
+			} else if pdf.GetStringWidth(actual+trozo) <= w {
+				actual += trozo
+			} else {
+				lineas++
+				actual = trozo
+			}
+		}
+	}
+	if actual != "" || lineas == 0 {
+		lineas++
+	}
+	return lineas
+}
+
+// celdasVoluntarias evita la inyección de fórmulas en Excel/CSV (los datos llegan del formulario público):
+// una celda que empieza por = + - @ o tabulador se prefija con un apóstrofo.
+func celdasVoluntarias(fila []string) []string {
+	for i, c := range fila {
+		if c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+			fila[i] = "'" + c
+		}
+	}
+	return fila
 }
 
 // ---- guardian's authorisation (minors): private file, never in the public media library ----
