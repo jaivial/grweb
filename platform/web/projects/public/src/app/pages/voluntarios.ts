@@ -1,10 +1,10 @@
 import { textoError } from '../core/errores';
 import { RouterLink } from '@angular/router';
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, PendingTasks, afterNextRender, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, PendingTasks, afterNextRender, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { GrAlert, GrButton, GrIcon, GrInput, GrTelefono, type GrIconName, telefonoValido } from '@grcup/ui';
-import { Cms } from '../core/cms';
-import { Competition } from '../core/competition';
+import { Cms, type VoluntarioOpciones } from '../core/cms';
+import { COMPETITION_SLUG, Competition } from '../core/competition';
 import { FanSession } from '../core/fan';
 import { I18n, LocPipe } from '../core/i18n';
 import { Seo } from '../core/seo';
@@ -29,6 +29,7 @@ const T = {
       { id: 'mesa', t: 'Mesa técnica', d: 'Marcador, intentos y orden de salida.', req: 'Manejo de ordenador', icono: 'monitor' },
       { id: 'foto', t: 'Foto y vídeo', d: 'Contenido para redes y la galería.', req: 'Equipo propio', icono: 'camera' },
       { id: 'acreditaciones', t: 'Acreditaciones y logística', d: 'Pesaje, acreditaciones y atención al público.', req: '', icono: 'users' },
+      { id: 'montaje', t: 'Montaje', d: 'Montaje del pabellón y del material, la víspera de la competición.', req: '', icono: 'calendar-days' },
     ] as Rol[],
     dias: DIAS, montaje: (d: string) => `Montaje (${d})`, diaComp: 'Día de la competición', montajeAnterior: 'Montaje (día anterior)',
     titulo: 'Hazte', acento: 'voluntario', voluntariado: 'Voluntariado', comunidad: 'Comunidad', crumb: 'Voluntarios',
@@ -62,6 +63,7 @@ const T = {
       { id: 'mesa', t: 'Technical desk', d: 'Scoreboard, attempts and lifting order.', req: 'Computer skills', icono: 'monitor' },
       { id: 'foto', t: 'Photo and video', d: 'Content for social media and the gallery.', req: 'Own equipment', icono: 'camera' },
       { id: 'acreditaciones', t: 'Accreditation and logistics', d: 'Weigh-in, accreditation and spectator assistance.', req: '', icono: 'users' },
+      { id: 'montaje', t: 'Set-up', d: 'Setting up the hall and equipment the day before the competition.', req: '', icono: 'calendar-days' },
     ] as Rol[],
     dias: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], montaje: (d: string) => `Set-up (${d})`,
     diaComp: 'Competition day', montajeAnterior: 'Set-up (day before)',
@@ -107,7 +109,7 @@ const T = {
           <section class="flex flex-col gap-5 md:gap-6">
             <gr-cabecera [eyebrow]="t().eligeRol" [titulo]="t().comoAyudar" [centro]="false" tam="m" />
             <ul class="flex flex-col gap-3" role="group" [attr.aria-label]="t().rolesAria">
-              @for (r of t().roles; track r.id) {
+              @for (r of rolesVisibles(); track r.id) {
                 <li>
                   <label class="flex cursor-pointer items-start gap-4 rounded-lg border p-4 transition-colors md:p-5" [class]="elegido(r.id) ? 'border-accent/60 bg-accent/8' : 'border-line-subtle bg-bg-card hover:border-line-strong'">
                     <span class="flex size-11 shrink-0 items-center justify-center rounded-md bg-accent/12 text-accent-text"><gr-icon [name]="r.icono" [size]="20" /></span>
@@ -128,7 +130,7 @@ const T = {
                 <span class="inline-flex h-6 items-center rounded-full border border-info/40 bg-info/10 px-2.5 text-label-xs text-info uppercase">{{ t().aDefinir }}</span>
               </div>
               <ul class="mt-4 flex flex-col gap-2.5">
-                @for (b of t().beneficios; track b) { <li class="flex gap-3 text-body-s text-text-secondary"><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent"></span>{{ b }}</li> }
+                @for (b of beneficios(); track b) { <li class="flex gap-3 text-body-s text-text-secondary"><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent"></span>{{ b }}</li> }
               </ul>
             </div>
           </section>
@@ -206,6 +208,17 @@ export class VoluntariosPage {
   /** The signed-in fan's request once sent: its status replaces the form. */
   protected readonly mia = signal<{ estado: string; puesto: string; turno: string } | null>(null);
   protected readonly rolesElegidos = signal(new Set<string>());
+  /** Las opciones del formulario (puestos activos y «Qué te llevas»), tal y como las controla el backoffice. */
+  protected readonly opciones = signal<VoluntarioOpciones | null>(null);
+  /** Los roles que la página ofrece: solo los activos en el backoffice (todos hasta que cargan las opciones). */
+  protected readonly rolesVisibles = computed(() => {
+    const o = this.opciones();
+    if (!o) return this.t().roles;
+    const activos = new Set(o.roles.filter((r) => r.activo).map((r) => r.rol));
+    return this.t().roles.filter((r) => activos.has(r.id));
+  });
+  /** Las tarjetas de «Qué te llevas» de la base de datos, con las de fábrica mientras no haya filas. */
+  protected readonly beneficios = computed(() => this.opciones()?.beneficios ?? this.t().beneficios);
   protected readonly disponible = signal(new Set<string>());
   protected readonly enviando = signal(false);
   protected readonly enviado = signal(false);
@@ -240,10 +253,37 @@ export class VoluntariosPage {
       this.disponible.set(new Set(d.dias));
       this.cdr.markForCheck();
     });
+    // los puestos y las tarjetas de «Qué te llevas» se controlan desde el backoffice: el stream de la
+    // competición avisa de cada cambio y la página se actualiza sola (solo navegador: en SSR no hay EventSource)
+    const destruir = inject(DestroyRef);
+    afterNextRender(() => {
+      const es = new EventSource(`/api/competiciones/${COMPETITION_SLUG}/stream`);
+      es.addEventListener('cms.voluntario_opciones', () => {
+        void this.cms.opciones().then((o) => {
+          this.opciones.set(o);
+          this.quitarNoOfrecidos();
+          this.cdr.markForCheck();
+        });
+      });
+      destruir.onDestroy(() => es.close());
+    });
     void inject(PendingTasks).run(async () => {
       await this.comp.load();
       await applySeo(this.cms, seo, '/voluntarios', this.t().seoTitulo, this.t().seoDesc);
+      this.opciones.set(await this.cms.opciones());
+      this.quitarNoOfrecidos();
+      this.cdr.markForCheck();
     });
+  }
+
+  /** Si el backoffice apaga un rol que el visitante ya había marcado, se le desmarca. */
+  private quitarNoOfrecidos(): void {
+    const o = this.opciones();
+    if (!o) return;
+    const activos = new Set(o.roles.filter((r) => r.activo).map((r) => r.rol));
+    const elegidos = this.rolesElegidos();
+    const filtrados = new Set([...elegidos].filter((r) => activos.has(r)));
+    if (filtrados.size !== elegidos.size) this.rolesElegidos.set(filtrados);
   }
 
   protected elegido(id: string): boolean { return this.rolesElegidos().has(id); }

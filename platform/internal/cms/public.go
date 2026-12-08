@@ -349,6 +349,59 @@ func (s *Svc) registerPublic() {
 			AceptaPrivacidad bool     `json:"aceptaPrivacidad,omitempty" doc:"Obligatorio: casilla sin premarcar (si falta o es false → 422 CONSENTIMIENTO_OBLIGATORIO)"`
 		}
 	}
+	// Las opciones del formulario de /voluntarios (Figma 33): los puestos que el backoffice deja activos y
+	// las tarjetas de «Qué te llevas». Sin caché: al cambiarlas en el backoffice la página las ve al momento.
+	type opcionVoluntario struct {
+		Rol    string `json:"rol"`
+		Nombre string `json:"nombre"`
+		Activo bool   `json:"activo"`
+	}
+	type opcionesBody struct {
+		Roles      []opcionVoluntario `json:"roles"`
+		Beneficios []string           `json:"beneficios"`
+	}
+	type opcionesOut struct {
+		CacheControl string       `header:"Cache-Control"`
+		Body         opcionesBody `json:"body"`
+	}
+	huma.Register(api, huma.Operation{OperationID: "voluntarios-opciones", Method: http.MethodGet, Path: pub + "/voluntarios/opciones", Summary: "Opciones del formulario de voluntariado: puestos activos y «Qué te llevas»", Tags: tagPub},
+		func(ctx context.Context, in *slugIn) (*opcionesOut, error) {
+			cid, err := s.cidFor(ctx, in.Slug)
+			if err != nil {
+				return nil, err
+			}
+			p, err := s.puestos(ctx, cid)
+			if err != nil {
+				return nil, err
+			}
+			roles := make([]opcionVoluntario, 0, len(p))
+			for _, q := range p {
+				roles = append(roles, opcionVoluntario{Rol: q.Rol, Nombre: q.Nombre, Activo: q.Activo})
+			}
+			beneficios := append([]string{}, beneficiosDefecto...)
+			rows, err := s.a.DB.Query(ctx, `SELECT texto FROM voluntario_beneficios WHERE competition_id = $1 ORDER BY orden, created_at`, cid)
+			if err != nil {
+				return nil, err
+			}
+			textos := []string{}
+			for rows.Next() {
+				var t string
+				if err := rows.Scan(&t); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				textos = append(textos, t)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+			if len(textos) > 0 {
+				beneficios = textos
+			}
+			return &opcionesOut{CacheControl: "no-store", Body: opcionesBody{Roles: roles, Beneficios: beneficios}}, nil
+		})
+
 	// The signed-in fan's own request (Figma 33/68): /voluntarios shows its status instead of a blank form once reviewed.
 	type miIn struct {
 		Slug    string `path:"slug" pattern:"^[a-z0-9-]{2,41}$"`
@@ -409,6 +462,29 @@ func (s *Svc) registerPublic() {
 					return nil, problem.Unprocessable("ROL_INVALIDO", "Rol de voluntario no válido: "+r)
 				}
 				roles, nombres = append(roles, r), append(nombres, nombre)
+			}
+			// solo los puestos activos en el formulario se aceptan (el backoffice los apaga y enciende)
+			apagados := map[string]bool{}
+			apRows, err := s.a.DB.Query(ctx, `SELECT rol FROM voluntario_puestos WHERE competition_id = $1 AND activo = false`, cid)
+			if err != nil {
+				return nil, err
+			}
+			for apRows.Next() {
+				var r string
+				if err := apRows.Scan(&r); err != nil {
+					apRows.Close()
+					return nil, err
+				}
+				apagados[r] = true
+			}
+			apRows.Close()
+			if err := apRows.Err(); err != nil {
+				return nil, err
+			}
+			for _, r := range roles {
+				if apagados[r] {
+					return nil, problem.Unprocessable("ROL_NO_DISPONIBLE", "Ese tipo de voluntariado ya no se ofrece: "+rolesVoluntario[r])
+				}
 			}
 			if r, _ := ratelimit.Allow(ctx, s.a.Redis, s.a.Keys.Of("rl", "voluntarios", httpx.ClientIPFrom(ctx)), 5, time.Hour); !r.Allowed {
 				return nil, problem.TooMany("Has enviado varias solicitudes seguidas. Inténtalo más tarde.")
@@ -734,7 +810,7 @@ func (s *Svc) conMedidas(ctx context.Context, cid uuid.UUID, list []albumPub) ([
 }
 
 // rolesVoluntario are the roles of /voluntarios (Figma 33) and their names (CRM activity, as in the backoffice list).
-var rolesVoluntario = map[string]string{"jueces": "Jueces", "cargadores": "Cargadores", "mesa": "Mesa técnica", "foto": "Foto y vídeo", "acreditaciones": "Acreditaciones y logística"}
+var rolesVoluntario = map[string]string{"jueces": "Jueces", "cargadores": "Cargadores", "mesa": "Mesa técnica", "foto": "Foto y vídeo", "acreditaciones": "Acreditaciones y logística", "montaje": "Montaje"}
 
 // minutosLectura is the reading time of a page in whole minutes (200 words a minute, at least 1).
 const minutosLectura = `COALESCE(minutos_lectura, GREATEST(1, ceil(cardinality(regexp_split_to_array(btrim(cuerpo), '\s+')) / 200.0))::int) AS minutos`
