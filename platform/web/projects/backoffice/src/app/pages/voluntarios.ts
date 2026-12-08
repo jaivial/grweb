@@ -43,7 +43,7 @@ function turnosDe(inicio?: string, fin?: string): string[] {
     <div class="mx-auto flex max-w-[1280px] flex-col gap-5 pb-24">
       <bo-page-header title="Voluntarios" subtitle="Solicitudes de /voluntarios y equipo del día" [crumbs]="[comps.current()?.nombreCorto || '', 'Público', 'Voluntarios']">
         <ng-container actions>
-          <button grButton [disabled]="!equipo().length" (click)="exportar()">Exportar CSV</button>
+          <button grButton icon="download" [disabled]="!equipo().length" (click)="menuExportar($event)">Exportar</button>
           <button grButton variant="primary" [disabled]="!equipo().length" (click)="escribir('')">Enviar briefing</button>
         </ng-container>
       </bo-page-header>
@@ -81,7 +81,6 @@ function turnosDe(inicio?: string, fin?: string): string[] {
               <gr-select tipo="filtro" etiqueta="Edad" aria-label="Edad" [ngModel]="fEdad()" (ngModelChange)="fEdad.set($event)"><option value="">Todas</option><option value="adulto">Adultos</option><option value="menor">Menores</option></gr-select>
               <span class="ml-auto flex items-center gap-2">
                 <span class="text-body-xs whitespace-nowrap text-text-tertiary">{{ filtradas().length }} {{ filtradas().length === 1 ? 'solicitud' : 'solicitudes' }}</span>
-                <button grIconButton icon="download" label="Descargar las solicitudes filtradas (CSV)" [disabled]="!filtradas().length" (click)="exportarSolicitudes()"></button>
                 <gr-select aria-label="Estado" [ngModel]="fEstado()" (ngModelChange)="fEstado.set($event)"><option value="">Estado</option><option value="pendiente">Nueva</option><option value="revision">En revisión</option><option value="autorizacion">Falta autorización</option></gr-select>
               </span>
             </div>
@@ -535,24 +534,29 @@ export class VoluntariosPage {
     }
   }
 
-  private csv(nombre: string, filas: string[][]): void {
-    const esc = (x: string) => `"${(x ?? '').replace(/"/g, '""')}"`;
-    const blob = new Blob(['\ufeff' + filas.map((f) => f.map(esc).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = nombre;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  /** «Exportar» (hoja del día): CSV, Excel o PDF, siempre con el turno y una sección por puesto. */
+  protected menuExportar(ev: Event): void {
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const items: BoMenuItem[] = [
+      { id: 'csv', label: 'CSV', icon: 'list' },
+      { id: 'xlsx', label: 'Excel', icon: 'columns' },
+      { id: 'pdf', label: 'PDF', icon: 'file-text' },
+    ];
+    const alto = items.length * 44 + 24;
+    this.menu.set({ x: Math.max(8, r.right - 240), y: r.bottom + 4 + alto > innerHeight ? Math.max(8, r.top - alto - 4) : r.bottom + 4, items, fn: (id) => void this.exportar(id as 'csv' | 'xlsx' | 'pdf') });
   }
 
-  /** The team as CSV (role, shift, person in charge, contact) for the day's sheet. */
-  protected exportar(): void {
-    this.csv('voluntarios-equipo.csv', [['Puesto', 'Turno', 'Nombre', 'Email', 'Teléfono', 'Responsable', 'Menor'], ...this.equipo().map((v) => [this.rol(v.puesto), v.turno, v.nombre, v.email, v.telefono, v.responsable, v.esMenor ? 'sí' : 'no'])]);
-  }
-
-  /** The requests on screen (with the filters applied) as CSV. */
-  protected exportarSolicitudes(): void {
-    this.csv('voluntarios-solicitudes.csv', [['Nombre', 'Email', 'Teléfono', 'Quiere ayudar en', 'Disponibilidad', 'Experiencia', 'Menor', 'Estado', 'Recibida'],
-      ...this.filtradas().map((v) => [v.nombre, v.email, v.telefono, v.roles.map(this.rol).join(', '), v.disponibilidad, v.experiencia, v.esMenor ? 'sí' : 'no', this.estado(v).l, v.createdAt.slice(0, 10)])]);
+  /** The team as a file (CSV, Excel or PDF) from the backend: one section per role, always with the shift. */
+  protected async exportar(ext: 'csv' | 'xlsx' | 'pdf'): Promise<void> {
+    try {
+      const blob = await firstValueFrom(this.http.get(`${this.base}/exportar.${ext}`, { responseType: 'blob', context: sinTimeout() }));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `voluntarios-equipo.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (e) {
+      this.toasts.error('No se pudo exportar', errText(e));
+    }
   }
 }
