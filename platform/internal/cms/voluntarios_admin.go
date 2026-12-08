@@ -102,12 +102,10 @@ func (s *Svc) beneficios(ctx context.Context, cid uuid.UUID, tx pgx.Tx) ([]Benef
 // devuelve la pública mientras no haya filas, para que /voluntarios nunca salga sin «Qué te llevas».
 var beneficiosDefecto = []string{"Camiseta oficial de voluntario", "Comida durante la jornada", "Certificado de voluntariado", "Ver la competición desde dentro"}
 
-// eventosOpciones avisa al equipo (permiso web.editar) y al público (stream de /voluntarios) de un
-// cambio en las opciones del formulario: sin datos personales, solo qué cambió.
+// eventosOpciones avisa de un cambio en las opciones del formulario: un solo evento de audiencia
+// pública (sin datos personales, solo qué cambió) que llega al stream de /voluntarios, al del
+// backoffice (que reenvía los públicos a los miembros) y a la auditoría, una fila por acción.
 func eventosOpciones(ctx context.Context, tx pgx.Tx, cid uuid.UUID, data map[string]any) error {
-	if err := events.Enqueue(ctx, tx, events.New(ctx, "cms.voluntario_opciones", data, events.Competition(cid.String()), events.ForPermission("web.editar"))); err != nil {
-		return err
-	}
 	return events.Enqueue(ctx, tx, events.New(ctx, "cms.voluntario_opciones", data, events.Competition(cid.String()), events.Audience(events.Public)))
 }
 
