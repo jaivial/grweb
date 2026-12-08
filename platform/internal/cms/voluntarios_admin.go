@@ -508,7 +508,7 @@ func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
 		pdf.SetFont("Helvetica", "B", 8)
 		pdf.SetFillColor(237, 237, 237)
 		for i, c := range exp.Cabecera {
-			pdf.CellFormat(anchos[i], 6, c, "1", 0, "L", true, 0, "")
+			pdf.CellFormat(anchos[i], 6, aCp1252(c), "1", 0, "L", true, 0, "")
 		}
 		pdf.Ln(-1)
 	}
@@ -524,14 +524,14 @@ func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
 		for i, c := range fila {
 			pdf.Rect(x, y0, anchos[i], alto, "D")
 			pdf.SetXY(x+1, y0+0.7)
-			pdf.MultiCell(anchos[i]-2, altoLinea, c, "", "L", false)
+			pdf.MultiCell(anchos[i]-2, altoLinea, aCp1252(c), "", "L", false)
 			x += anchos[i]
 		}
 		pdf.SetXY(x0, y0+alto)
 	}
 
 	pdf.SetFont("Helvetica", "B", 14)
-	pdf.CellFormat(0, 8, "Voluntarios · equipo por puesto", "", 1, "L", false, 0, "")
+	pdf.CellFormat(0, 8, aCp1252("Voluntarios · equipo por puesto"), "", 1, "L", false, 0, "")
 	total := 0
 	for _, sec := range exp.Secciones {
 		total += len(sec.Filas)
@@ -542,13 +542,13 @@ func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
 	if total == 1 {
 		subtitulo = fmt.Sprintf("Generado el %s · 1 persona con puesto y turno", time.Now().Format("02/01/2006 15:04"))
 	}
-	pdf.CellFormat(0, 6, subtitulo, "", 1, "L", false, 0, "")
+	pdf.CellFormat(0, 6, aCp1252(subtitulo), "", 1, "L", false, 0, "")
 	pdf.SetTextColor(0, 0, 0)
 	pdf.Ln(2)
 
 	if len(exp.Secciones) == 0 {
 		pdf.SetFont("Helvetica", "", 9)
-		pdf.MultiCell(anchoTabla, 5, "Aún no hay nadie confirmado con puesto y turno asignados.", "", "L", false)
+		pdf.MultiCell(anchoTabla, 5, aCp1252("Aún no hay nadie confirmado con puesto y turno asignados."), "", "L", false)
 	}
 	for _, sec := range exp.Secciones {
 		// la sección no queda huérfana: título, cabecera y la primera fila caben juntas (o página nueva)
@@ -557,7 +557,7 @@ func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
 		}
 		pdf.Ln(3)
 		pdf.SetFont("Helvetica", "B", 10)
-		pdf.CellFormat(0, 7, sec.Titulo, "", 1, "L", false, 0, "")
+		pdf.CellFormat(0, 7, aCp1252(sec.Titulo), "", 1, "L", false, 0, "")
 		cabeceraTabla()
 		for _, f := range sec.Filas {
 			filaPDF(f)
@@ -570,15 +570,22 @@ func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// aCp1252 convierte el texto UTF-8 a los bytes CP1252 de las fuentes core de fpdf (el render de fpdf
+// no convierte, y sin esto «Voluntarios · …» sale con los bytes UTF-8 crudos bajo WinAnsiEncoding:
+// «Â·» en el PDF). Los caracteres sin equivalente caen al byte de sustitución.
+func aCp1252(txt string) string {
+	if b, err := charmap.Windows1252.NewEncoder().String(txt); err == nil {
+		return b
+	}
+	return txt
+}
+
 // lineasPDF estima las líneas en las que MultiCell partirá txt dentro de w con la fuente actual.
 // fpdf renderiza las fuentes core sobre bytes CP1252, pero SplitText paniquea con runas fuera de ese
 // rango (p. ej. el «–» de los turnos): aquí se convierte igual que hace el render y se mide con
 // GetStringWidth, que trabaja sobre bytes y no se sale del mapa de anchos.
 func lineasPDF(pdf *fpdf.Fpdf, txt string, w float64) int {
-	s := txt
-	if b, err := charmap.Windows1252.NewEncoder().String(txt); err == nil {
-		s = b
-	}
+	s := aCp1252(txt)
 	partir := func(palabra string) []string { // una palabra más ancha que la celda, en trozos que caben
 		var trozos []string
 		for pdf.GetStringWidth(palabra) > w && len(palabra) > 1 {
