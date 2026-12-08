@@ -70,6 +70,12 @@ export interface Album {
   slug: string;
   fotos: Foto[];
 }
+/** Las opciones del formulario de /voluntarios: qué puestos se ofrecen y las tarjetas de «Qué te llevas». */
+export interface VoluntarioOpciones {
+  roles: { rol: string; nombre: string; activo: boolean }[];
+  beneficios: string[];
+}
+
 export interface Landing {
   version: string;
   secciones: Record<string, Seccion>;
@@ -190,6 +196,9 @@ export class Cms {
   miVoluntario(): Promise<{ estado: string; puesto: string; turno: string } | null> {
     return this.get('/voluntarios/mi-solicitud');
   }
+
+  /** Opciones del formulario de voluntarios, controladas desde el backoffice (puestos activos y «Qué te llevas»). */
+  opciones(): Promise<VoluntarioOpciones | null> { return this.get('/voluntarios/opciones'); }
 
   private async get<T>(path: string): Promise<T | null> {
     // English content (?lang=en): the API overlays the English texts the CMS has; the rest stays in Spanish.

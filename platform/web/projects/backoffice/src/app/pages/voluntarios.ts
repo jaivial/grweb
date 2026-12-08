@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { sinTimeout } from '@grcup/ui';
-import { GrAlert, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrIconButton, GrInput, GrKpi, GrSelect, GrSkeleton, GrToasts, type GrTone, fmtAgo } from '@grcup/ui';
+import { GrAlert, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrIconButton, GrInput, GrKpi, GrSelect, GrSkeleton, GrToasts, type GrIconName, type GrTone, fmtAgo } from '@grcup/ui';
 import { Auth } from '../core/auth';
 import { Competitions } from '../core/competitions';
 import { Realtime } from '../core/realtime';
@@ -16,9 +17,13 @@ interface Voluntario {
   autorizacionUrl: string; notas: string; estado: 'pendiente' | 'revision' | 'confirmado' | 'descartado'; turno: string; responsable: string; motivoRechazo: string;
   revisadoAt?: string; revisadoPor: string; createdAt: string;
 }
-interface Puesto { rol: string; nombre: string; objetivo: number }
-type Tab = 'solicitudes' | 'equipo' | 'rechazadas';
-const ROLES: Record<string, string> = { jueces: 'Jueces', cargadores: 'Cargadores', mesa: 'Mesa técnica', foto: 'Foto y vídeo', acreditaciones: 'Acreditaciones y logística' };
+interface Puesto { rol: string; nombre: string; objetivo: number; activo: boolean }
+/** Una tarjeta «Qué te llevas» del formulario de /voluntarios. */
+interface Beneficio { id: string; texto: string }
+type Tab = 'solicitudes' | 'equipo' | 'rechazadas' | 'beneficios' | 'opciones';
+const ROLES: Record<string, string> = { jueces: 'Jueces', cargadores: 'Cargadores', mesa: 'Mesa técnica', foto: 'Foto y vídeo', acreditaciones: 'Acreditaciones y logística', montaje: 'Montaje' };
+/** Los iconos de cada rol: la tarjeta de opciones y las tarjetas de cobertura del equipo. */
+const ICONOS_ROL: Record<string, GrIconName> = { jueces: 'shield', cargadores: 'maximize', mesa: 'monitor', foto: 'camera', acreditaciones: 'users', montaje: 'calendar-days' };
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 /** Shifts of the event: set-up the day before, then each day's morning, afternoon or full day (the public form offers those days). */
 function turnosDe(inicio?: string, fin?: string): string[] {
@@ -49,15 +54,15 @@ function turnosDe(inicio?: string, fin?: string): string[] {
       </bo-page-header>
       <nav class="hidden gap-1 border-b border-line-subtle md:flex" aria-label="Voluntarios">
         @for (t of tabs; track t.k) {
-          <button type="button" (click)="tab.set(t.k)" [attr.aria-current]="tab() === t.k ? 'page' : null" class="relative flex h-11 shrink-0 items-center gap-2 px-3 text-label-s focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)]" [class]="tab() === t.k ? 'text-text-primary' : 'text-text-tertiary hover:text-text-primary'">
-            {{ t.l }}@if (l) { <span class="flex h-5 items-center rounded-xs px-1.5 text-mono-xs" [class]="tab() === t.k ? 'bg-accent/20 text-accent-text' : 'bg-bg-raised text-text-tertiary'">{{ cuenta(t.k) }}</span> }
+          <button type="button" (click)="ponerTab(t.k)" [attr.aria-current]="tab() === t.k ? 'page' : null" class="relative flex h-11 shrink-0 items-center gap-2 px-3 text-label-s focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)]" [class]="tab() === t.k ? 'text-text-primary' : 'text-text-tertiary hover:text-text-primary'">
+            {{ t.l }}@if (l && cuenta(t.k) >= 0) { <span class="flex h-5 items-center rounded-xs px-1.5 text-mono-xs" [class]="tab() === t.k ? 'bg-accent/20 text-accent-text' : 'bg-bg-raised text-text-tertiary'">{{ cuenta(t.k) }}</span> }
             @if (tab() === t.k) { <span class="absolute inset-x-0 bottom-0 h-0.5 bg-accent"></span> }
           </button>
         }
       </nav>
       <div class="flex gap-1 rounded-md border border-line-subtle bg-bg-card p-1 md:hidden" role="tablist" aria-label="Voluntarios">
         @for (t of tabs; track t.k) {
-          <button type="button" role="tab" [attr.aria-selected]="tab() === t.k" (click)="tab.set(t.k)" class="h-10 flex-auto rounded-sm px-2 text-[13px] leading-4 font-semibold whitespace-nowrap" [class]="tab() === t.k ? 'bg-bg-raised text-text-primary' : 'text-text-tertiary'">{{ t.l }}@if (l) { {{ ' ' + cuenta(t.k) }} }</button>
+          <button type="button" role="tab" [attr.aria-selected]="tab() === t.k" (click)="ponerTab(t.k)" class="h-10 flex-auto rounded-sm px-2 text-[13px] leading-4 font-semibold whitespace-nowrap" [class]="tab() === t.k ? 'bg-bg-raised text-text-primary' : 'text-text-tertiary'">{{ t.l }}@if (l && cuenta(t.k) >= 0) { {{ ' ' + cuenta(t.k) }} }</button>
         }
       </div>
 
@@ -170,6 +175,52 @@ function turnosDe(inicio?: string, fin?: string): string[] {
               </ul>
             }
           }
+          @case ('beneficios') {
+            <p class="text-body-xs text-text-tertiary">Tarjetas «Qué te llevas» del formulario de /voluntarios: el público las ve en este orden y los cambios salen en la web al momento.</p>
+            @if (benError()) { <gr-alert tone="danger" title="No se pudo guardar">{{ benError() }}</gr-alert> }
+            @if (!beneficios()) { <gr-skeleton class="h-16 rounded-lg max-w-[560px]" /> }
+            @else if (!beneficios()!.length && editando()?.id !== null) { <gr-empty icon="gift" title="Sin tarjetas" text="Añade la primera tarjeta de «Qué te llevas»."><button grButton icon="plus" (click)="nuevaTarjeta()">Añadir tarjeta</button></gr-empty> }
+            @else {
+              <ul class="flex max-w-[560px] flex-col gap-3">
+                @for (b of beneficios(); track b.id) {
+                  <li class="flex flex-col gap-3 rounded-lg border border-line-subtle bg-bg-card p-4">
+                    @if (editando()?.id === b.id) {
+                      <input grInput maxlength="120" [ngModel]="editando()!.texto" (ngModelChange)="editando.set({ id: b.id, texto: $event })" (keydown.enter)="guardarTarjeta()" [attr.aria-label]="'Texto de la tarjeta ' + b.texto" />
+                      <div class="flex justify-end gap-2"><button grButton (click)="cancelarTarjeta()">Cancelar</button><button grButton variant="primary" icon="check" [loading]="benOcupado()" (click)="guardarTarjeta()">Guardar</button></div>
+                    } @else {
+                      <div class="flex items-center gap-3">
+                        <span class="min-w-0 flex-1 text-label-m">{{ b.texto }}</span>
+                        <button grIconButton icon="trash" label="Eliminar la tarjeta" [disabled]="benOcupado()" (click)="borrarTarjeta(b)"></button>
+                        <button grIconButton icon="pencil" label="Editar la tarjeta" (click)="editarTarjeta(b)"></button>
+                      </div>
+                    }
+                  </li>
+                }
+              </ul>
+              @if (editando()?.id === null) {
+                <div class="flex flex-col gap-3 rounded-lg border border-dashed border-line-strong bg-bg-card p-4">
+                  <input grInput maxlength="120" [ngModel]="editando()!.texto" (ngModelChange)="editando.set({ id: null, texto: $event })" (keydown.enter)="guardarTarjeta()" placeholder="p. ej. Camiseta oficial de voluntario" aria-label="Texto de la tarjeta nueva" />
+                  <div class="flex justify-end gap-2"><button grButton (click)="cancelarTarjeta()">Cancelar</button><button grButton variant="primary" icon="plus" [loading]="benOcupado()" (click)="guardarTarjeta()">Añadir</button></div>
+                </div>
+              } @else if (beneficios()!.length) {
+                <button grButton icon="plus" (click)="nuevaTarjeta()">Añadir tarjeta</button>
+              }
+            }
+          }
+          @case ('opciones') {
+            <p class="text-body-xs text-text-tertiary">Qué tipos de voluntariado se ofrecen en /voluntarios: apaga el toggle y desaparece del formulario al momento (a quien ya lo hubiese marcado se le desmarca al enviar).</p>
+            <ul class="flex max-w-[560px] flex-col gap-3" role="group" aria-label="Tipos de voluntariado del formulario">
+              @for (p of puestos(); track p.rol) {
+                <li class="flex items-center justify-between gap-4 rounded-lg border border-line-subtle bg-bg-card p-4">
+                  <span class="flex min-w-0 items-center gap-3">
+                    <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-accent/12 text-accent-text"><gr-icon [name]="iconoRol(p.rol)" [size]="18" /></span>
+                    <span class="min-w-0"><span class="block text-label-m">{{ p.nombre }}</span><span class="block text-body-xs text-text-tertiary">{{ p.activo ? 'Se ofrece en el formulario' : 'Oculto en el formulario' }}</span></span>
+                  </span>
+                  <bo-toggle [value]="p.activo" (valueChange)="activarPuesto(p.rol, $event)" [label]="'Ofrecer ' + p.nombre" />
+                </li>
+              }
+            </ul>
+          }
         }
       }
     </div>
@@ -266,8 +317,15 @@ export class VoluntariosPage {
   private readonly auth = inject(Auth);
   private readonly toasts = inject(GrToasts);
   private readonly confirm = inject(Confirm);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   protected readonly lista = signal<Voluntario[] | null | undefined>(undefined);
   protected readonly puestos = signal<Puesto[]>([]);
+  protected readonly beneficios = signal<Beneficio[] | undefined>(undefined);
+  /** La tarjeta en edición (id null = tarjeta nueva al pie de la columna). */
+  protected readonly editando = signal<{ id: string | null; texto: string } | null>(null);
+  protected readonly benOcupado = signal(false);
+  protected readonly benError = signal('');
   protected readonly tab = signal<Tab>('solicitudes');
   protected readonly sel = signal<Voluntario | null>(null);
   protected readonly abierto = signal(false);
@@ -283,7 +341,7 @@ export class VoluntariosPage {
   protected readonly fEstado = signal('');
   protected asig = { puesto: 'jueces', turno: 'Todo el día', responsable: '', notas: '', avisar: true, autorizacionUrl: '' };
   protected re = { motivo: '', avisar: false };
-  protected readonly tabs: { k: Tab; l: string }[] = [{ k: 'solicitudes', l: 'Solicitudes' }, { k: 'equipo', l: 'Equipo' }, { k: 'rechazadas', l: 'Rechazadas' }];
+  protected readonly tabs: { k: Tab; l: string }[] = [{ k: 'solicitudes', l: 'Solicitudes' }, { k: 'equipo', l: 'Equipo' }, { k: 'rechazadas', l: 'Rechazadas' }, { k: 'beneficios', l: 'Qué te llevas' }, { k: 'opciones', l: 'Opciones' }];
   protected readonly roles = Object.entries(ROLES);
   protected readonly turnos = computed(() => turnosDe(this.comps.current()?.fechaInicio, this.comps.current()?.fechaFin));
   protected readonly menu = signal<{ x: number; y: number; items: BoMenuItem[]; fn: (id: string) => void } | null>(null);
@@ -335,10 +393,30 @@ export class VoluntariosPage {
       clearTimeout(t);
       sub.unsubscribe();
     });
+    // la pestaña activa vive en la URL (?tab=…): enlaces directos, recargar y atrás/adelante abren la pestaña
+    const subTab = this.route.queryParamMap.subscribe((q) => {
+      const v = q.get('tab');
+      if (v === 'solicitudes' || v === 'equipo' || v === 'rechazadas' || v === 'beneficios' || v === 'opciones') this.tab.set(v);
+    });
+    inject(DestroyRef).onDestroy(() => subTab.unsubscribe());
   }
 
   private get base(): string { return `/api/admin/competiciones/${this.cid()}/voluntarios`; }
-  protected cuenta(t: Tab): number { return t === 'solicitudes' ? this.solicitudes().length : t === 'equipo' ? this.equipo().length : this.rechazadas().length; }
+  protected cuenta(t: Tab): number {
+    if (t === 'solicitudes') return this.solicitudes().length;
+    if (t === 'equipo') return this.equipo().length;
+    if (t === 'rechazadas') return this.rechazadas().length;
+    if (t === 'beneficios') return this.beneficios()?.length ?? 0;
+    return -1; // «Opciones» no lleva contador
+  }
+
+  /** Cambia de pestaña y lo deja en la URL (?tab=…) para poder compartir o recargar el enlace. */
+  protected ponerTab(t: Tab): void {
+    this.tab.set(t);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { tab: t }, queryParamsHandling: 'merge' });
+  }
+
+  protected iconoRol(rol: string): GrIconName { return ICONOS_ROL[rol] ?? 'users'; }
   protected ini(n: string): string { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase(); }
   protected estado(v: Voluntario): { l: string; tone: GrTone } {
     if (v.estado === 'confirmado') return { l: `${this.rol(v.puesto)} · ${v.turno}`, tone: 'success' };
@@ -368,9 +446,14 @@ export class VoluntariosPage {
 
   async cargar(): Promise<void> {
     try {
-      const [l, p] = await Promise.all([firstValueFrom(this.http.get<Voluntario[]>(this.base)), firstValueFrom(this.http.get<Puesto[]>(`${this.base}/puestos`))]);
+      const [l, p, b] = await Promise.all([
+        firstValueFrom(this.http.get<Voluntario[]>(this.base)),
+        firstValueFrom(this.http.get<Puesto[]>(`${this.base}/puestos`)),
+        firstValueFrom(this.http.get<Beneficio[]>(`${this.base}/beneficios`)),
+      ]);
       this.lista.set(l);
       this.puestos.set(p);
+      this.beneficios.set(b);
     } catch {
       this.lista.set(null);
     }
@@ -531,6 +614,56 @@ export class VoluntariosPage {
       this.error.set(errText(e));
     } finally {
       this.ocupado.set(false);
+    }
+  }
+
+  // ---- «Qué te llevas»: tarjetas editables (el público las ve al momento por el stream) ----
+
+  protected nuevaTarjeta(): void { this.benError.set(''); this.editando.set({ id: null, texto: '' }); }
+  protected editarTarjeta(b: Beneficio): void { this.benError.set(''); this.editando.set({ id: b.id, texto: b.texto }); }
+  protected cancelarTarjeta(): void { this.editando.set(null); this.benError.set(''); }
+
+  protected async guardarTarjeta(): Promise<void> {
+    const e = this.editando();
+    if (!e) return;
+    const texto = e.texto.trim();
+    if (texto.length < 2) { this.benError.set('Escribe el texto de la tarjeta.'); return; }
+    this.benOcupado.set(true);
+    this.benError.set('');
+    try {
+      const b = e.id === null
+        ? await firstValueFrom(this.http.post<Beneficio[]>(`${this.base}/beneficios`, { texto }, { context: sinTimeout() }))
+        : await firstValueFrom(this.http.put<Beneficio[]>(`${this.base}/beneficios/${e.id}`, { texto }, { context: sinTimeout() }));
+      this.beneficios.set(b);
+      this.editando.set(null);
+      this.toasts.success('Tarjeta guardada', 'La web de /voluntarios se actualiza al momento.');
+    } catch (err) {
+      this.benError.set(errText(err));
+    } finally {
+      this.benOcupado.set(false);
+    }
+  }
+
+  protected async borrarTarjeta(b: Beneficio): Promise<void> {
+    this.benOcupado.set(true);
+    try {
+      this.beneficios.set(await firstValueFrom(this.http.delete<Beneficio[]>(`${this.base}/beneficios/${b.id}`, { context: sinTimeout() })));
+      this.toasts.success('Tarjeta eliminada', 'La web de /voluntarios se actualiza al momento.');
+    } catch (err) {
+      this.toasts.error('No se pudo eliminar', errText(err));
+    } finally {
+      this.benOcupado.set(false);
+    }
+  }
+
+  // ---- «Opciones»: qué puestos se ofrecen en el formulario (el cambio sale por el stream público) ----
+
+  protected async activarPuesto(rol: string, activo: boolean): Promise<void> {
+    try {
+      this.puestos.set(await firstValueFrom(this.http.put<Puesto[]>(`${this.base}/puestos/${rol}/activo`, { activo })));
+      this.toasts.success(activo ? `${ROLES[rol]} vuelve al formulario` : `${ROLES[rol]} oculto en el formulario`);
+    } catch (err) {
+      this.toasts.error('No se pudo guardar', errText(err));
     }
   }
 
