@@ -65,6 +65,7 @@ const T = {
         { label: 'Público', desc: 'Normas y servicios', href: '/publico' },
         { label: 'Preguntas frecuentes', desc: 'Resolvemos tus dudas', href: '/preguntas-frecuentes' },
         { label: 'Edición 2025', desc: 'Llíria · 1–2 marzo 2025', href: '/ediciones/2025' },
+        { label: 'Voluntarios', desc: 'Jueces, cargadores y mesa técnica', href: '/voluntarios' },
         { label: 'Blog', desc: 'Noticias y crónicas', href: '/blog' },
       ] },
       { titulo: 'Juegos', items: [
@@ -78,7 +79,7 @@ const T = {
       { titulo: 'Competición', items: [{ label: 'Categorías de peso', href: '/categorias-de-peso' }, { label: 'Marcas mínimas', href: '/marcas-minimas' }, { label: 'Reglamento', href: '/reglamento' }, { label: 'Atletas', href: '/atletas' }, { label: 'Alta de atleta', href: '/alta-atleta' }] },
       { titulo: 'El campeonato', items: [{ label: 'Cómo será', href: '/#montaje' }, { label: 'Resultados', href: '/resultados' }, { label: 'Galería', href: '/galeria' }, { label: 'Edición 2025', href: '/ediciones/2025' }] },
       { titulo: 'Juegos', items: [{ label: 'GRS Fantasy', href: '/fantasy' }, { label: 'Porra', href: '/porra' }, { label: 'Rifa', href: '/sorteo' }] },
-      { titulo: 'Visita y comunidad', items: [{ label: 'Cómo llegar', href: '/como-llegar' }, { label: 'Preguntas frecuentes', href: '/preguntas-frecuentes' }, { label: 'Blog', href: '/blog' }] },
+      { titulo: 'Visita y comunidad', items: [{ label: 'Cómo llegar', href: '/como-llegar' }, { label: 'Preguntas frecuentes', href: '/preguntas-frecuentes' }, { label: 'Voluntarios', href: '/voluntarios' }, { label: 'Blog', href: '/blog' }] },
     ] as Grupo[],
     /** The main links of the mobile menu. */
     accesos: [{ label: 'Inicio', href: '/' }, { label: 'En directo', href: '/en-directo' }, { label: 'Entradas', href: '/entradas' }, { label: 'Horarios', href: '/horarios' }, { label: 'Área Atleta', href: '/area-atleta' }, { label: 'Para el público', href: '/publico' }] as NavLink[],
@@ -119,6 +120,7 @@ const T = {
         { label: 'Spectators', desc: 'Rules and services', href: '/publico' },
         { label: 'FAQ', desc: 'Your questions answered', href: '/preguntas-frecuentes' },
         { label: '2025 edition', desc: 'Llíria · 1–2 March 2025', href: '/ediciones/2025' },
+        { label: 'Volunteers', desc: 'Referees, loaders and technical desk', href: '/voluntarios' },
         { label: 'Blog', desc: 'News and reports', href: '/blog' },
       ] },
       { titulo: 'Games', items: [
@@ -131,7 +133,7 @@ const T = {
       { titulo: 'Competition', items: [{ label: 'Weight classes', href: '/categorias-de-peso' }, { label: 'Qualifying totals', href: '/marcas-minimas' }, { label: 'Rules', href: '/reglamento' }, { label: 'Athletes', href: '/atletas' }, { label: 'Athlete sign-up', href: '/alta-atleta' }] },
       { titulo: 'The championship', items: [{ label: 'What it will look like', href: '/#montaje' }, { label: 'Results', href: '/resultados' }, { label: 'Gallery', href: '/galeria' }, { label: '2025 edition', href: '/ediciones/2025' }] },
       { titulo: 'Games', items: [{ label: 'GRS Fantasy', href: '/fantasy' }, { label: 'Pool', href: '/porra' }, { label: 'Raffle', href: '/sorteo' }] },
-      { titulo: 'Visit and community', items: [{ label: 'Getting there', href: '/como-llegar' }, { label: 'FAQ', href: '/preguntas-frecuentes' }, { label: 'Blog', href: '/blog' }] },
+      { titulo: 'Visit and community', items: [{ label: 'Getting there', href: '/como-llegar' }, { label: 'FAQ', href: '/preguntas-frecuentes' }, { label: 'Volunteers', href: '/voluntarios' }, { label: 'Blog', href: '/blog' }] },
     ],
     accesos: [{ label: 'Home', href: '/' }, { label: 'Live', href: '/en-directo' }, { label: 'Tickets', href: '/entradas' }, { label: 'Schedule', href: '/horarios' }, { label: 'Athlete Area', href: '/area-atleta' }, { label: 'For spectators', href: '/publico' }],
     cta: 'Free ticket', ctaMenu: 'Book your free ticket', open: 'Open menu', close: 'Close menu', otherLabel: 'Versión en español', home: 'GRS Cup 2 · home',
