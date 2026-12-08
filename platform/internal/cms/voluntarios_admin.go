@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/xuri/excelize/v2"
+	"golang.org/x/text/encoding/charmap"
 
 	"github.com/jaivial/grweb/platform/pkg/auth"
 	"github.com/jaivial/grweb/platform/pkg/events"
@@ -489,12 +490,14 @@ func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
 	anchos := []float64{38, 36, 50, 28, 22, 12}
 	limite := func() float64 { _, h := pdf.GetPageSize(); return h - 14 }()
 
-	// altoDe mide la fila con la fuente que la va a pintar: las celdas largas (emails) parten en varias líneas.
+	// altoDe mide la fila con la fuente que la va a pintar: las celdas largas (emails, turnos con «–»)
+	// parten en varias líneas. La estimación es conservadora (mide un poco más estrecho de lo que
+	// MultiCell escribirá) para que una fila nunca se pise con la siguiente.
 	altoDe := func(fila []string, estilo string, tamano float64) float64 {
 		pdf.SetFont("Helvetica", estilo, tamano)
 		alto := altoLinea
 		for i, c := range fila {
-			if n := len(pdf.SplitText(c, anchos[i]-2)); float64(n)*altoLinea > alto {
+			if n := lineasPDF(pdf, c, anchos[i]-4); float64(n)*altoLinea > alto {
 				alto = float64(n) * altoLinea
 			}
 		}
@@ -565,6 +568,52 @@ func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// lineasPDF estima las líneas en las que MultiCell partirá txt dentro de w con la fuente actual.
+// fpdf renderiza las fuentes core sobre bytes CP1252, pero SplitText paniquea con runas fuera de ese
+// rango (p. ej. el «–» de los turnos): aquí se convierte igual que hace el render y se mide con
+// GetStringWidth, que trabaja sobre bytes y no se sale del mapa de anchos.
+func lineasPDF(pdf *fpdf.Fpdf, txt string, w float64) int {
+	s := txt
+	if b, err := charmap.Windows1252.NewEncoder().String(txt); err == nil {
+		s = b
+	}
+	partir := func(palabra string) []string { // una palabra más ancha que la celda, en trozos que caben
+		var trozos []string
+		for pdf.GetStringWidth(palabra) > w && len(palabra) > 1 {
+			corte := len(palabra)
+			for corte > 1 && pdf.GetStringWidth(palabra[:corte]) > w {
+				corte--
+			}
+			trozos = append(trozos, palabra[:corte])
+			palabra = palabra[corte:]
+		}
+		if palabra != "" {
+			trozos = append(trozos, palabra)
+		}
+		return trozos
+	}
+	lineas, actual := 0, ""
+	for _, palabra := range strings.SplitAfter(s, " ") {
+		if palabra == "" {
+			continue
+		}
+		for _, trozo := range partir(palabra) {
+			if actual == "" {
+				actual = trozo
+			} else if pdf.GetStringWidth(actual+trozo) <= w {
+				actual += trozo
+			} else {
+				lineas++
+				actual = trozo
+			}
+		}
+	}
+	if actual != "" || lineas == 0 {
+		lineas++
+	}
+	return lineas
 }
 
 // celdasVoluntarias evita la inyección de fórmulas en Excel/CSV (los datos llegan del formulario público):
