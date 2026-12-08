@@ -41,7 +41,7 @@ function turnosDe(inicio?: string, fin?: string): string[] {
  *  the team by role with its coverage, and the rejected requests. */
 @Component({
   selector: 'bo-voluntarios',
-  imports: [FormsModule, BoPageHeader, BoDrawer, BoMenu, BoToggle, GrAlert, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrIconButton, GrInput, GrKpi, GrSelect, GrSkeleton],
+  imports: [FormsModule, BoPageHeader, BoDrawer, BoMenu, BoTabBar, BoToggle, GrAlert, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrIconButton, GrInput, GrKpi, GrSelect, GrSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let l = lista();
