@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	// CuotaMinima: the lowest odds of any athlete (a winning pick always pays at least 1 % more).
-	CuotaMinima = 1.01
+	// CuotaMinima: the lowest odds of any athlete (×1: a winning pick still earns one coin via premioGanador).
+	CuotaMinima = 1.00
 	// semillaPorAtleta: virtual coins per athlete of the market. The bigger, the slower real bets move the odds.
 	semillaPorAtleta = 1000
 	// CuotaMaxima: the highest odds (a long shot without data never shows ×200).
@@ -39,8 +39,9 @@ const (
 	dispersionMin = 0.05
 	// ratioMaximo: the strongest athlete's weight is at most this many times the weakest one's.
 	ratioMaximo = 10.0
-	// probMaxFavorito: no prior gives anybody more than this chance (starting odds never below about x1,8).
-	probMaxFavorito = 0.55
+	// probMaxFavorito: no prior gives anybody more than this chance. The AEP sheet is authoritative now,
+	// so a clear favourite may start noticeably lower (×1,33) and the bets keep pushing it towards ×1.
+	probMaxFavorito = 0.75
 	// zSinDatosMin: an athlete without data counts as slightly below the weakest known one, but never more than one
 	// deviation under the median (an empty profile is not proof of being the worst).
 	zSinDatosMin = -1.0
