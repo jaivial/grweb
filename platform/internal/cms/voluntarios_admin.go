@@ -479,6 +479,9 @@ func pdfVoluntarios(exp exportVoluntarios) ([]byte, error) {
 	pdf.SetTitle("Voluntarios · equipo por puesto", true)
 	pdf.SetMargins(12, 12, 12)
 	pdf.SetAutoPageBreak(true, 14)
+	// la primera página hay que abrirla antes de dibujar: sin AddPage el contenido se escribe
+	// fuera del documento y el PDF sale sin la cabecera «%PDF-» (inválido para los visores)
+	pdf.AddPage()
 	const (
 		altoLinea  = 4.2
 		anchoTabla = 186.0 // A4 (210 mm) menos los márgenes (12 y 12)
