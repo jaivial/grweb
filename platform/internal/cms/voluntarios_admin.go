@@ -23,46 +23,92 @@ import (
 	"golang.org/x/text/encoding/charmap"
 
 	"github.com/jaivial/grweb/platform/pkg/auth"
+	"github.com/jaivial/grweb/platform/pkg/db"
 	"github.com/jaivial/grweb/platform/pkg/events"
 	"github.com/jaivial/grweb/platform/pkg/problem"
 )
 
 // ordenRoles is the order of the roles in the backoffice; objetivoPorDefecto, the people each role needs until the organiser
 // sets its own numbers (Figma 68: 6 judges, 10 loaders, 2 at the scoring table, 2 for photo and video, 4 for accreditation).
-var ordenRoles = []string{"jueces", "cargadores", "mesa", "foto", "acreditaciones"}
-var objetivoPorDefecto = map[string]int{"jueces": 6, "cargadores": 10, "mesa": 2, "foto": 2, "acreditaciones": 4}
+var ordenRoles = []string{"jueces", "cargadores", "mesa", "foto", "acreditaciones", "montaje"}
+var objetivoPorDefecto = map[string]int{"jueces": 6, "cargadores": 10, "mesa": 2, "foto": 2, "acreditaciones": 4, "montaje": 8}
 
-// Puesto is a volunteer role with its target number of people.
+// Puesto is a volunteer role with its target number of people and whether the public form offers it.
 type Puesto struct {
 	Rol      string `json:"rol"`
 	Nombre   string `json:"nombre"`
 	Objetivo int    `json:"objetivo" minimum:"0" maximum:"200"`
+	Activo   bool   `json:"activo"`
+}
+
+// Beneficio is a «Qué te llevas» card of /voluntarios, editable from the backoffice.
+type Beneficio struct {
+	ID    uuid.UUID `json:"id"`
+	Texto string    `json:"texto"`
 }
 
 func (s *Svc) puestos(ctx context.Context, cid uuid.UUID) ([]Puesto, error) {
-	obj := map[string]int{}
-	rows, err := s.a.DB.Query(ctx, `SELECT rol, objetivo FROM voluntario_puestos WHERE competition_id = $1`, cid)
+	type filaPuesto struct {
+		objetivo int
+		activo   bool
+	}
+	obj := map[string]filaPuesto{}
+	rows, err := s.a.DB.Query(ctx, `SELECT rol, objetivo, activo FROM voluntario_puestos WHERE competition_id = $1`, cid)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r string
-		var n int
-		if err := rows.Scan(&r, &n); err != nil {
+		var f filaPuesto
+		if err := rows.Scan(&r, &f.objetivo, &f.activo); err != nil {
 			return nil, err
 		}
-		obj[r] = n
+		obj[r] = f
 	}
 	out := make([]Puesto, 0, len(ordenRoles))
 	for _, r := range ordenRoles {
-		n, ok := obj[r]
-		if !ok {
+		f, ok := obj[r]
+		activo, n := true, f.objetivo
+		if ok {
+			activo = f.activo
+		} else {
 			n = objetivoPorDefecto[r]
 		}
-		out = append(out, Puesto{Rol: r, Nombre: rolesVoluntario[r], Objetivo: n})
+		out = append(out, Puesto{Rol: r, Nombre: rolesVoluntario[r], Objetivo: n, Activo: activo})
 	}
 	return out, rows.Err()
+}
+
+// beneficiosLee las tarjetas «Qué te llevas» de la competición, en su orden.
+func (s *Svc) beneficios(ctx context.Context, cid uuid.UUID, tx pgx.Tx) ([]Beneficio, error) {
+	rows, err := tx.Query(ctx, `SELECT id, texto FROM voluntario_beneficios WHERE competition_id = $1 ORDER BY orden, created_at`, cid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Beneficio{}
+	for rows.Next() {
+		var b Beneficio
+		if err := rows.Scan(&b.ID, &b.Texto); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// beneficiosDefecto son las tarjetas de fábrica: se siembran en el primer GET del backoffice y las
+// devuelve la pública mientras no haya filas, para que /voluntarios nunca salga sin «Qué te llevas».
+var beneficiosDefecto = []string{"Camiseta oficial de voluntario", "Comida durante la jornada", "Certificado de voluntariado", "Ver la competición desde dentro"}
+
+// eventosOpciones avisa al equipo (permiso web.editar) y al público (stream de /voluntarios) de un
+// cambio en las opciones del formulario: sin datos personales, solo qué cambió.
+func eventosOpciones(ctx context.Context, tx pgx.Tx, cid uuid.UUID, data map[string]any) error {
+	if err := events.Enqueue(ctx, tx, events.New(ctx, "cms.voluntario_opciones", data, events.Competition(cid.String()), events.ForPermission("web.editar"))); err != nil {
+		return err
+	}
+	return events.Enqueue(ctx, tx, events.New(ctx, "cms.voluntario_opciones", data, events.Competition(cid.String()), events.Audience(events.Public)))
 }
 
 // registerVoluntariosAdmin: Backoffice › Voluntarios (Figma page 68). Accept a request with a role, shift and person in
@@ -96,7 +142,7 @@ func (s *Svc) registerVoluntariosAdmin() {
 		CID  uuid.UUID `path:"cid"`
 		ID   uuid.UUID `path:"id"`
 		Body struct {
-			Puesto      string `json:"puesto" enum:"jueces,cargadores,mesa,foto,acreditaciones"`
+			Puesto      string `json:"puesto" enum:"jueces,cargadores,mesa,foto,acreditaciones,montaje"`
 			Turno       string `json:"turno" minLength:"2" maxLength:"80"`
 			Responsable string `json:"responsable,omitempty" maxLength:"80"`
 			Notas       string `json:"notas,omitempty" maxLength:"1000"`
@@ -211,7 +257,7 @@ func (s *Svc) registerVoluntariosAdmin() {
 		})
 	type objetivoIn struct {
 		CID  uuid.UUID `path:"cid"`
-		Rol  string    `path:"rol" enum:"jueces,cargadores,mesa,foto,acreditaciones"`
+		Rol  string    `path:"rol" enum:"jueces,cargadores,mesa,foto,acreditaciones,montaje"`
 		Body struct {
 			Objetivo int `json:"objetivo" minimum:"0" maximum:"200"`
 		}
@@ -236,7 +282,7 @@ func (s *Svc) registerVoluntariosAdmin() {
 	type escribirIn struct {
 		CID  uuid.UUID `path:"cid"`
 		Body struct {
-			Rol     string `json:"rol,omitempty" enum:",jueces,cargadores,mesa,foto,acreditaciones" doc:"Vacío = todo el equipo"`
+			Rol     string `json:"rol,omitempty" enum:",jueces,cargadores,mesa,foto,acreditaciones,montaje" doc:"Vacío = todo el equipo"`
 			Asunto  string `json:"asunto" minLength:"3" maxLength:"120"`
 			Mensaje string `json:"mensaje" minLength:"3" maxLength:"4000"`
 		}
@@ -290,6 +336,172 @@ func (s *Svc) registerVoluntariosAdmin() {
 				return nil
 			})
 			return out, err
+		})
+
+	// «Qué te llevas» (Figma 33): tarjetas editables desde el backoffice. El primer GET siembra las de
+	// fábrica; la siembra es un solo INSERT protegido por candado de asesoría para no duplicarlas si
+	// llegan dos peticiones a la vez.
+	type beneficiosOut struct{ Body []Beneficio }
+	huma.Register(api, huma.Operation{OperationID: "voluntarios-beneficios", Method: http.MethodGet, Path: base + "/beneficios", Summary: "Tarjetas «Qué te llevas» del formulario de voluntarios", Tags: tags, Security: bearer},
+		func(ctx context.Context, in *cidPath) (*beneficiosOut, error) {
+			if _, err := auth.Require(ctx, in.CID.String(), "web.editar"); err != nil {
+				return nil, err
+			}
+			out := &beneficiosOut{}
+			err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`, "voluntarios-beneficios-"+in.CID.String()); err != nil {
+					return err
+				}
+				var n int
+				if err := tx.QueryRow(ctx, `SELECT count(*) FROM voluntario_beneficios WHERE competition_id = $1`, in.CID).Scan(&n); err != nil {
+					return err
+				}
+				if n == 0 {
+					for i, texto := range beneficiosDefecto {
+						if _, err := tx.Exec(ctx, `INSERT INTO voluntario_beneficios (id, competition_id, texto, orden) VALUES ($1, $2, $3, $4)`, newID(), in.CID, texto, i+1); err != nil {
+							return err
+						}
+					}
+				}
+				bs, e := s.beneficios(ctx, in.CID, tx)
+				if e != nil {
+					return e
+				}
+				out.Body = bs
+				return nil
+			})
+			return out, err
+		})
+
+	type beneficioIn struct {
+		CID  uuid.UUID `path:"cid"`
+		Body struct {
+			Texto string `json:"texto" maxLength:"120"`
+		}
+	}
+	huma.Register(api, huma.Operation{OperationID: "voluntarios-beneficio-crear", Method: http.MethodPost, Path: base + "/beneficios", Summary: "Añadir una tarjeta «Qué te llevas»", Tags: tags, Security: bearer},
+		func(ctx context.Context, in *beneficioIn) (*beneficiosOut, error) {
+			if _, err := auth.Require(ctx, in.CID.String(), "web.editar"); err != nil {
+				return nil, err
+			}
+			texto := strings.TrimSpace(in.Body.Texto)
+			if len([]rune(texto)) < 2 {
+				return nil, problem.Unprocessable("TEXTO_OBLIGATORIO", "Escribe el texto de la tarjeta.")
+			}
+			out := &beneficiosOut{}
+			err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `INSERT INTO voluntario_beneficios (id, competition_id, texto, orden)
+					SELECT $1, $2, $3, coalesce(max(orden), 0) + 1 FROM voluntario_beneficios WHERE competition_id = $2`, newID(), in.CID, texto); err != nil {
+					return err
+				}
+				if err := eventosOpciones(ctx, tx, in.CID, map[string]any{"beneficios": "alta"}); err != nil {
+					return err
+				}
+				bs, e := s.beneficios(ctx, in.CID, tx)
+				if e != nil {
+					return e
+				}
+				out.Body = bs
+				return nil
+			})
+			return out, err
+		})
+
+	type beneficioTextoIn struct {
+		CID  uuid.UUID `path:"cid"`
+		ID   uuid.UUID `path:"id"`
+		Body struct {
+			Texto string `json:"texto" maxLength:"120"`
+		}
+	}
+	huma.Register(api, huma.Operation{OperationID: "voluntarios-beneficio-guardar", Method: http.MethodPut, Path: base + "/beneficios/{id}", Summary: "Editar el texto de una tarjeta «Qué te llevas»", Tags: tags, Security: bearer},
+		func(ctx context.Context, in *beneficioTextoIn) (*beneficiosOut, error) {
+			if _, err := auth.Require(ctx, in.CID.String(), "web.editar"); err != nil {
+				return nil, err
+			}
+			texto := strings.TrimSpace(in.Body.Texto)
+			if len([]rune(texto)) < 2 {
+				return nil, problem.Unprocessable("TEXTO_OBLIGATORIO", "Escribe el texto de la tarjeta.")
+			}
+			out := &beneficiosOut{}
+			err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+				etq, err := tx.Exec(ctx, `UPDATE voluntario_beneficios SET texto = $3, updated_at = now() WHERE competition_id = $1 AND id = $2`, in.CID, in.ID, texto)
+				if err != nil {
+					return err
+				}
+				if etq.RowsAffected() == 0 {
+					return problem.NotFound("Esa tarjeta no existe.")
+				}
+				if err := eventosOpciones(ctx, tx, in.CID, map[string]any{"beneficios": "editada"}); err != nil {
+					return err
+				}
+				bs, e := s.beneficios(ctx, in.CID, tx)
+				if e != nil {
+					return e
+				}
+				out.Body = bs
+				return nil
+			})
+			return out, err
+		})
+
+	type beneficioIdIn struct {
+		CID uuid.UUID `path:"cid"`
+		ID  uuid.UUID `path:"id"`
+	}
+	huma.Register(api, huma.Operation{OperationID: "voluntarios-beneficio-borrar", Method: http.MethodDelete, Path: base + "/beneficios/{id}", Summary: "Quitar una tarjeta «Qué te llevas»", Tags: tags, Security: bearer},
+		func(ctx context.Context, in *beneficioIdIn) (*beneficiosOut, error) {
+			if _, err := auth.Require(ctx, in.CID.String(), "web.editar"); err != nil {
+				return nil, err
+			}
+			out := &beneficiosOut{}
+			err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+				etq, err := tx.Exec(ctx, `DELETE FROM voluntario_beneficios WHERE competition_id = $1 AND id = $2`, in.CID, in.ID)
+				if err != nil {
+					return err
+				}
+				if etq.RowsAffected() == 0 {
+					return problem.NotFound("Esa tarjeta no existe.")
+				}
+				if err := eventosOpciones(ctx, tx, in.CID, map[string]any{"beneficios": "baja"}); err != nil {
+					return err
+				}
+				bs, e := s.beneficios(ctx, in.CID, tx)
+				if e != nil {
+					return e
+				}
+				out.Body = bs
+				return nil
+			})
+			return out, err
+		})
+
+	// El formulario de /voluntarios solo ofrece los puestos activos (Figma 33): el backoffice los apaga y
+	// enciende con un toggle; el cambio sale por el stream público para que la página se recargue sola.
+	type puestoActivoIn struct {
+		CID  uuid.UUID `path:"cid"`
+		Rol  string    `path:"rol" enum:"jueces,cargadores,mesa,foto,acreditaciones,montaje"`
+		Body struct {
+			Activo bool `json:"activo"`
+		}
+	}
+	huma.Register(api, huma.Operation{OperationID: "voluntarios-puesto-activo", Method: http.MethodPut, Path: base + "/puestos/{rol}/activo", Summary: "Mostrar u ocultar un puesto en el formulario de /voluntarios", Tags: tags, Security: bearer},
+		func(ctx context.Context, in *puestoActivoIn) (*puestosOut, error) {
+			if _, err := auth.Require(ctx, in.CID.String(), "web.editar"); err != nil {
+				return nil, err
+			}
+			err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `INSERT INTO voluntario_puestos (competition_id, rol, objetivo, activo) VALUES ($1, $2, $3, $4)
+					ON CONFLICT (competition_id, rol) DO UPDATE SET activo = $4`, in.CID, in.Rol, objetivoPorDefecto[in.Rol], in.Body.Activo); err != nil {
+					return err
+				}
+				return eventosOpciones(ctx, tx, in.CID, map[string]any{"rol": in.Rol, "activo": in.Body.Activo, "puesto": rolesVoluntario[in.Rol]})
+			})
+			if err != nil {
+				return nil, err
+			}
+			p, err := s.puestos(ctx, in.CID)
+			return &puestosOut{Body: p}, err
 		})
 
 	// La exportación del equipo es un fichero (CSV, Excel o PDF): handler plano con las cabeceras de descarga,
