@@ -208,11 +208,11 @@ export interface BoTabOpcion { value: string; label: string; count?: number | nu
   host: { class: 'block border-line-subtle md:border-b', '[class.border-b]': 'alwaysTabs()' },
   template: `
     @if (!alwaysTabs()) {
-      <gr-select class="w-full md:hidden" [aria-label]="label()" [value]="value()" (valorChange)="value.set($event)">
+      <gr-select [class]="claseSelector()" [aria-label]="label()" [value]="value()" (valorChange)="value.set($event)">
         @for (t of tabs(); track t.value) { <option [value]="t.value" [disabled]="t.disabled">{{ etiqueta(t) }}</option> }
       </gr-select>
     }
-    <div class="flex-wrap gap-1 md:flex" [class]="alwaysTabs() ? 'grid auto-cols-fr grid-flow-col md:flex' : 'hidden'" role="tablist" [attr.aria-label]="label()">
+    <div [class]="claseFila() + ' flex-wrap gap-1'" role="tablist" [attr.aria-label]="label()">
       @for (t of tabs(); track t.value) {
         <button type="button" role="tab" [attr.aria-selected]="t.value === value()" [disabled]="t.disabled" (click)="value.set(t.value)"
           class="${TAB} disabled:opacity-40" [class]="t.value === value() ? '${TAB_ON}' : '${TAB_OFF}'">
@@ -230,7 +230,12 @@ export class BoTabBar {
   readonly label = input('Sección');
   /** Show the tab row on phones too (no selector), for a few short tabs. */
   readonly alwaysTabs = input(false);
+  /** Breakpoint from which the tab row replaces the selector with bottom sheet (md by default; lg for pages
+   *  with many tabs, so tablets get the selector too). */
+  readonly desde = input<'md' | 'lg'>('md');
   protected readonly etiqueta = etiquetaTab;
+  protected readonly claseSelector = computed(() => (this.desde() === 'lg' ? 'w-full lg:hidden' : 'w-full md:hidden'));
+  protected readonly claseFila = computed(() => (this.alwaysTabs() ? 'grid auto-cols-fr grid-flow-col ' : 'hidden ') + (this.desde() === 'lg' ? 'lg:flex' : 'md:flex'));
 }
 
 /** Switch (Figma «BO / Toggle»), 44 px touch target. */
