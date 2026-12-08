@@ -9,7 +9,7 @@ import { Auth } from '../core/auth';
 import { Competitions } from '../core/competitions';
 import { Realtime } from '../core/realtime';
 import { BoMenu, type BoMenuItem } from '../shared/kit';
-import { BoDrawer, BoPageHeader, BoToggle, Confirm, errText } from '../shared/ui';
+import { BoDrawer, BoPageHeader, BoTabBar, type BoTabOpcion, BoToggle, Confirm, errText } from '../shared/ui';
 
 /** A row of the «voluntarios» collection (cms): requests sent from /voluntarios and the team. */
 interface Voluntario {
@@ -52,19 +52,8 @@ function turnosDe(inicio?: string, fin?: string): string[] {
           <button grButton variant="primary" [disabled]="!equipo().length" (click)="escribir('')">Enviar briefing</button>
         </ng-container>
       </bo-page-header>
-      <nav class="hidden gap-1 border-b border-line-subtle md:flex" aria-label="Voluntarios">
-        @for (t of tabs; track t.k) {
-          <button type="button" (click)="ponerTab(t.k)" [attr.aria-current]="tab() === t.k ? 'page' : null" class="relative flex h-11 shrink-0 items-center gap-2 px-3 text-label-s focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)]" [class]="tab() === t.k ? 'text-text-primary' : 'text-text-tertiary hover:text-text-primary'">
-            {{ t.l }}@if (l && cuenta(t.k) >= 0) { <span class="flex h-5 items-center rounded-xs px-1.5 text-mono-xs" [class]="tab() === t.k ? 'bg-accent/20 text-accent-text' : 'bg-bg-raised text-text-tertiary'">{{ cuenta(t.k) }}</span> }
-            @if (tab() === t.k) { <span class="absolute inset-x-0 bottom-0 h-0.5 bg-accent"></span> }
-          </button>
-        }
-      </nav>
-      <div class="flex gap-1 rounded-md border border-line-subtle bg-bg-card p-1 md:hidden" role="tablist" aria-label="Voluntarios">
-        @for (t of tabs; track t.k) {
-          <button type="button" role="tab" [attr.aria-selected]="tab() === t.k" (click)="ponerTab(t.k)" class="h-10 flex-auto rounded-sm px-2 text-[13px] leading-4 font-semibold whitespace-nowrap" [class]="tab() === t.k ? 'bg-bg-raised text-text-primary' : 'text-text-tertiary'">{{ t.l }}@if (l && cuenta(t.k) >= 0) { {{ ' ' + cuenta(t.k) }} }</button>
-        }
-      </div>
+      <!-- Tablet y móvil: selector con bottom sheet (desde=lg); escritorio: fila de pestañas -->
+      <bo-tab-bar [tabs]="pestanas()" [(value)]="tab" label="Voluntarios" desde="lg" />
 
       @if (l === null) { <gr-empty icon="wifi-off" title="No hemos podido cargar los voluntarios" text="Comprueba la conexión y vuelve a intentarlo."><button grButton (click)="cargar()">Reintentar</button></gr-empty> }
       @else if (l === undefined) {
@@ -341,7 +330,13 @@ export class VoluntariosPage {
   protected readonly fEstado = signal('');
   protected asig = { puesto: 'jueces', turno: 'Todo el día', responsable: '', notas: '', avisar: true, autorizacionUrl: '' };
   protected re = { motivo: '', avisar: false };
-  protected readonly tabs: { k: Tab; l: string }[] = [{ k: 'solicitudes', l: 'Solicitudes' }, { k: 'equipo', l: 'Equipo' }, { k: 'rechazadas', l: 'Rechazadas' }, { k: 'beneficios', l: 'Qué te llevas' }, { k: 'opciones', l: 'Opciones' }];
+  protected readonly pestanas = computed<BoTabOpcion[]>(() => [
+    { value: 'solicitudes', label: 'Solicitudes', count: this.solicitudes().length },
+    { value: 'equipo', label: 'Equipo', count: this.equipo().length },
+    { value: 'rechazadas', label: 'Rechazadas', count: this.rechazadas().length },
+    { value: 'beneficios', label: 'Qué te llevas', count: this.beneficios()?.length ?? 0 },
+    { value: 'opciones', label: 'Opciones' },
+  ]);
   protected readonly roles = Object.entries(ROLES);
   protected readonly turnos = computed(() => turnosDe(this.comps.current()?.fechaInicio, this.comps.current()?.fechaFin));
   protected readonly menu = signal<{ x: number; y: number; items: BoMenuItem[]; fn: (id: string) => void } | null>(null);
@@ -393,29 +388,24 @@ export class VoluntariosPage {
       clearTimeout(t);
       sub.unsubscribe();
     });
-    // la pestaña activa vive en la URL (?tab=…): enlaces directos, recargar y atrás/adelante abren la pestaña
+    // la pestaña activa vive en la URL (?tab=…): enlaces directos, recargar y atrás/adelante abren la
+    // pestaña, y cualquier cambio (click del selector o de la fila) se refleja en el query param
     const subTab = this.route.queryParamMap.subscribe((q) => {
       const v = q.get('tab');
       if (v === 'solicitudes' || v === 'equipo' || v === 'rechazadas' || v === 'beneficios' || v === 'opciones') this.tab.set(v);
     });
     inject(DestroyRef).onDestroy(() => subTab.unsubscribe());
+    effect(() => {
+      const t = this.tab();
+      untracked(() => {
+        if ((this.route.snapshot.queryParamMap.get('tab') ?? 'solicitudes') !== t) {
+          void this.router.navigate([], { relativeTo: this.route, queryParams: { tab: t }, queryParamsHandling: 'merge' });
+        }
+      });
+    });
   }
 
   private get base(): string { return `/api/admin/competiciones/${this.cid()}/voluntarios`; }
-  protected cuenta(t: Tab): number {
-    if (t === 'solicitudes') return this.solicitudes().length;
-    if (t === 'equipo') return this.equipo().length;
-    if (t === 'rechazadas') return this.rechazadas().length;
-    if (t === 'beneficios') return this.beneficios()?.length ?? 0;
-    return -1; // «Opciones» no lleva contador
-  }
-
-  /** Cambia de pestaña y lo deja en la URL (?tab=…) para poder compartir o recargar el enlace. */
-  protected ponerTab(t: Tab): void {
-    this.tab.set(t);
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { tab: t }, queryParamsHandling: 'merge' });
-  }
-
   protected iconoRol(rol: string): GrIconName { return ICONOS_ROL[rol] ?? 'users'; }
   protected ini(n: string): string { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase(); }
   protected estado(v: Voluntario): { l: string; tone: GrTone } {
