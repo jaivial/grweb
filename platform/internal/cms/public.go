@@ -445,10 +445,13 @@ func (s *Svc) registerPublic() {
 			if err != nil {
 				return nil, err
 			}
-			email, err := s.fanEmail(ctx, in.Session, in.Header, cid)
-			if err != nil {
+			// la solicitud lleva el email que la persona escribió en el formulario: el email de la sesión de
+			// fan pisaba lo tecleado (con una sesión ya abierta, toda solicitud guardaba ese email). La
+			// sesión de fan sigue siendo obligatoria como filtro anti-spam y para el consentimiento.
+			if _, err := s.fan(ctx, in.Session, in.Header, cid); err != nil {
 				return nil, err
 			}
+			email := strings.TrimSpace(in.Body.Email)
 			if !in.Body.AceptaPrivacidad {
 				return nil, problem.Unprocessable("CONSENTIMIENTO_OBLIGATORIO", "Para enviar la solicitud tienes que aceptar la política de privacidad.")
 			}
