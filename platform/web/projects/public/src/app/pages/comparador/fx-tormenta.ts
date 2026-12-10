@@ -6,13 +6,14 @@ import type * as THREE from 'three';
  * FX / Tormenta (Figma «Sistema · Componentes · v7 FX»): black clouds coming in from both sides, a red lightning bolt
  * behind them (only its glow and a few segments peek between the masses) and low smoke. Three.js, loaded on demand in
  * the browser; fixed layer behind the page, pointer-events none, aria-hidden. With prefers-reduced-motion, without
- * WebGL or during SSR only the static gradient (the Figma frame) is painted. `relampago`: bump it to strike now
+ * WebGL or during SSR only the static gradient (the Figma frame) is painted. Fills its parent (the page pins it to the
+ * viewport). `relampago`: bump it to strike now
  * (a new rival was chosen).
  */
 @Component({
   selector: 'gr-fx-tormenta',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'pointer-events-none fixed inset-0 z-0 overflow-hidden', 'aria-hidden': 'true' },
+  host: { class: 'pointer-events-none absolute inset-0 overflow-hidden' },
   template: `
     <div class="absolute inset-0 bg-[radial-gradient(60%_45%_at_50%_28%,rgb(110_20_32/0.45),transparent_70%),linear-gradient(90deg,#050404_0%,transparent_22%,transparent_78%,#050404_100%)]"></div>
     <canvas #lienzo class="absolute inset-0 size-full"></canvas>

@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { COMPETITION_SLUG } from './competition';
+import { COMPETITION_SLUG, FalloApi } from './competition';
 
 /** One athlete of /comparador (athletes service: public profile + «mostrar marcas» + SQ/BP/DL filled in). */
 export interface AtletaComparable {
@@ -63,12 +63,23 @@ const base = `/api/competiciones/${COMPETITION_SLUG}/comparador`;
 @Injectable({ providedIn: 'root' })
 export class ComparadorApi {
   private readonly http = inject(HttpClient);
+  /** Upstream failure → 503 on the server render (never a false «no hay atletas»). */
+  private readonly fallo = inject(FalloApi);
+
+  private async pedir<T>(req: Promise<T>): Promise<T> {
+    try {
+      return await req;
+    } catch (e) {
+      this.fallo.marcar(e);
+      throw e;
+    }
+  }
 
   lista(f: FiltrosComparador, fresca = false): Promise<ListaComparador> {
     const params: Record<string, string> = {};
     for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== '' && v !== null) params[k] = String(v);
     if (fresca) params['v'] = String(Date.now());
-    return firstValueFrom(this.http.get<ListaComparador>(base + '/atletas', { params }));
+    return this.pedir(firstValueFrom(this.http.get<ListaComparador>(base + '/atletas', { params })));
   }
 
   par(a: string, b: string, fresca = false): Promise<ParComparador> {
@@ -76,6 +87,6 @@ export class ComparadorApi {
     if (a) params['a'] = a;
     if (b) params['b'] = b;
     if (fresca) params['v'] = String(Date.now());
-    return firstValueFrom(this.http.get<ParComparador>(base, { params }));
+    return this.pedir(firstValueFrom(this.http.get<ParComparador>(base, { params })));
   }
 }

@@ -48,9 +48,10 @@ const T = {
   template: `
     @let t = tx();
     @let p = par();
-    <gr-fx-tormenta [relampago]="rayo()" />
     <gr-navbar />
     <main class="relative z-10 overflow-x-clip">
+      <!-- FX / Tormenta: fixed-background section pattern (sticky inside an absolute layer as tall as main), so it never covers the footer -->
+      <div class="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true"><div class="sticky top-0 h-dvh"><gr-fx-tormenta [relampago]="rayo()" /></div></div>
       <div class="mx-auto flex max-w-[1440px] flex-col px-4 pt-[100px] pb-16 md:px-8 md:pt-[128px] md:pb-24 xl:px-16">
         <header class="flex flex-col items-center gap-1 text-center md:gap-2">
           <p class="text-mono-xs tracking-[0.14em] text-accent-text">{{ t.eyebrow }}</p>
@@ -199,6 +200,8 @@ export class ComparadorPage {
   private readonly dialogo = viewChild<ElementRef<HTMLElement>>('dialogo');
   private cierrePanel: ReturnType<typeof setTimeout> | undefined;
   private seq = 0;
+  /** «a|b» of the pair on screen. */
+  private cargado = '';
 
   constructor() {
     const tasks = inject(PendingTasks);
@@ -207,7 +210,10 @@ export class ComparadorPage {
     effect(() => {
       const a = this.a();
       const b = this.b();
-      untracked(() => void tasks.run(() => this.cargar(a, b)));
+      untracked(() => {
+        // after the first load the URL is rewritten with the default pair: that is the pair already on screen
+        if (a + '|' + b !== this.cargado) void tasks.run(() => this.cargar(a, b));
+      });
     });
     inject(DestroyRef).onDestroy(() => clearTimeout(this.cierrePanel));
     if (this.browser) {
@@ -227,6 +233,7 @@ export class ComparadorPage {
       const p = await this.api.par(a, b, fresca);
       if (n !== this.seq) return;
       this.par.set(p);
+      this.cargado = p.a.slug + '|' + p.b.slug;
       this.estado.set('ok');
       // fill the URL with the default pair so it can be shared
       if (this.browser && (p.a.slug !== a || p.b.slug !== b)) {
@@ -239,7 +246,8 @@ export class ComparadorPage {
         if (this.browser) this.toasts.show({ tone: 'info', title: this.tx().oculto, text: this.tx().ocultoD });
         return this.cargar('', '');
       }
-      this.estado.set(esNoEncontrado(e) ? 'vacio' : 'fallo');
+      // a failed live refresh keeps the pair on screen: only the first load shows the error / empty state
+      if (!this.par()) this.estado.set(esNoEncontrado(e) ? 'vacio' : 'fallo');
     }
   }
 

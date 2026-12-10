@@ -13,7 +13,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jaivial/grweb/platform/pkg/events"
+	"github.com/jaivial/grweb/platform/pkg/httpx"
 	"github.com/jaivial/grweb/platform/pkg/problem"
+	"github.com/jaivial/grweb/platform/pkg/ratelimit"
 )
 
 // Comparador de atletas (Figma «Web · /comparador · Desktop|Tablet|Móvil»): only athletes with a public profile,
@@ -25,6 +27,8 @@ const eventoComparador = "atletas.comparador"
 
 // tamPagina is the maximum page size of the comparador table (Figma: 15 per page).
 const tamPagina = 15
+
+// comparador.go — /comparador (Figma «Web · /comparador»): athletes whose public profile shows the three best lifts.
 
 // AtletaComparable is one athlete of the comparador.
 type AtletaComparable struct {
@@ -171,6 +175,12 @@ func (s *Svc) registerComparador() {
 			c, err := s.comps.Public(ctx, in.Slug)
 			if err != nil {
 				return nil, err
+			}
+			if strings.TrimSpace(in.Q) != "" {
+				// the search box refetches on every keystroke pause: 60 searches a minute per network
+				if r, _ := ratelimit.Allow(ctx, s.a.Redis, s.a.Keys.Of("rl", "comparador", httpx.ClientIPFrom(ctx)), 60, time.Minute); !r.Allowed {
+					return nil, problem.TooMany("Demasiadas búsquedas seguidas. Espera un momento.")
+				}
 			}
 			todos, err := s.comparables(ctx, c.ID)
 			if err != nil {
