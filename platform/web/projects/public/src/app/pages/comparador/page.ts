@@ -311,7 +311,8 @@ export class ComparadorPage {
 
   protected abrirHoja(l: Lado): void {
     this.qHoja.set('');
-    this.filtrosHoja.set(false);
+    // filters are kept per side while the page lives: with active ones the block stays open, so an empty list is never unexplained
+    this.filtrosHoja.set(this.nFiltros(l) > 0);
     this.hoja.set(l);
   }
 
