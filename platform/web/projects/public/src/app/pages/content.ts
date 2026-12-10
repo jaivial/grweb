@@ -43,7 +43,9 @@ export async function applySeo(cms: Cms, seo: Seo, path: string, title: string, 
   const o = map?.paginas.find((p) => p.ruta === path);
   // the CMS overrides are written in Spanish: in EN the page's own (translated) texts win
   const es = seo.i18n.lang() === 'es';
-  seo.set({ ...extra, title: (es && o?.title) || title, description: (es && o?.description) || description, path: extra.path ?? path, image: o?.imagenUrl || image });
+  // indexable=false in the CMS only dropped the route from the sitemap: it must also be served
+  // noindex (Seo then drops the canonical and adds X-Robots-Tag). An explicit extra.robots wins.
+  seo.set({ ...extra, robots: extra.robots ?? (o?.indexable === false ? 'noindex' : undefined), title: (es && o?.title) || title, description: (es && o?.description) || description, path: extra.path ?? path, image: o?.imagenUrl || image });
 }
 
 
