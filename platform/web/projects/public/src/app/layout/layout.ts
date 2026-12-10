@@ -198,7 +198,7 @@ const T = {
       </div>
     }
     @if (mega()) {
-      <div id="mega-competicion" class="mx-auto mt-2 hidden max-w-[1180px] flex-wrap gap-8 rounded-xl border border-line-strong bg-bg-raised p-7 shadow-card md:flex lg:flex-nowrap" (keydown.escape)="cerrarMega()">
+      <div id="mega-competicion" class="mx-auto mt-2 hidden max-h-[calc(100dvh-6.5rem)] max-w-[1180px] flex-wrap gap-8 overflow-y-auto rounded-xl border border-line-strong bg-bg-raised p-7 shadow-card md:flex lg:flex-nowrap" (keydown.escape)="cerrarMega()">
         @for (col of t().mega; track col.titulo) {
           <div class="flex w-[194px] flex-col gap-1 lg:w-[190px]">
             <p class="mb-1.5 text-label-xs text-text-muted">{{ col.titulo }}</p>
