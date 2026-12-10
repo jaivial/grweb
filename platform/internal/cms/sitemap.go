@@ -12,7 +12,7 @@ import (
 // twice (es and /en) with its hreflang trio. Published pages, blog posts, sections and the public athlete profiles
 // are added from the database; routes marked not indexable in «seo» are left out.
 var sitemapRutas = []string{"/", "/categorias-de-peso", "/marcas-minimas", "/reglamento", "/preguntas-frecuentes",
-	"/atletas", "/participantes", "/horarios", "/entradas", "/sorteo", "/en-directo", "/resultados", "/resultados/2025",
+	"/atletas", "/comparador", "/participantes", "/horarios", "/entradas", "/sorteo", "/en-directo", "/resultados", "/resultados/2025",
 	"/ediciones/2025", "/publico", "/patrocinadores", "/galeria", "/voluntarios", "/como-llegar",
 	"/donde-dormir-y-comer", "/mapa-de-accesos", "/blog", "/privacidad", "/terminos", "/cookies", "/consentimiento-datos",
 	"/politica-concurso", "/alta-atleta"}

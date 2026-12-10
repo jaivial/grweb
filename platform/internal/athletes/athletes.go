@@ -149,6 +149,7 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	s.registerImport()
 	s.registerPadron()
 	s.registerPublic()
+	s.registerComparador()
 	s.registerArea()
 	s.registerAreaPrueba()
 	s.registerAreaPassword()
@@ -249,6 +250,12 @@ func (s *Svc) change(ctx context.Context, cid uuid.UUID, ev string, data any, fn
 		}
 		if ev == "" {
 			return nil
+		}
+		if ev == "athletes.perfil_actualizado" {
+			// best lifts, «mostrar marcas», visibility or photo may have changed: open /comparador pages reload
+			if err := avisoComparador(ctx, tx, cid); err != nil {
+				return err
+			}
 		}
 		return events.Enqueue(ctx, tx, events.New(ctx, ev, data, events.Competition(cid.String()), events.ForPermission("atletas.editar")))
 	})
