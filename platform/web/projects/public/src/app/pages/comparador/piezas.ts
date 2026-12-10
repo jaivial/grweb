@@ -134,7 +134,7 @@ const TV = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex w-full max-w-[600px] flex-col items-center gap-1 md:gap-2' },
   template: `
-    @if (vs()) { <gr-comp-vs class="max-md:hidden" /> }
+    @if (vs()) { <div class="max-md:hidden"><gr-comp-vs /></div> }
     <table class="w-full border-collapse">
       <caption class="sr-only">{{ par().a.nombre }} {{ par().a.apellidos }} vs {{ par().b.nombre }} {{ par().b.apellidos }}</caption>
       <tbody>

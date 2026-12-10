@@ -99,11 +99,11 @@ const T = {
                 </div>
               }
               @if (p) {
-                <gr-comp-tabla-vs class="order-2 mt-[70px] hidden xl:flex" [par]="p" />
+                <div class="order-2 mt-[70px] hidden w-[600px] xl:block"><gr-comp-tabla-vs [par]="p" /></div>
               }
-              <gr-comp-vs [grande]="false" class="absolute top-16 left-1/2 -translate-x-1/2 md:top-[124px] xl:hidden" />
+              <div class="absolute top-16 left-1/2 z-10 -translate-x-1/2 md:top-[124px] xl:hidden"><gr-comp-vs [grande]="false" /></div>
             </div>
-            @if (p) { <gr-comp-tabla-vs class="mx-auto mt-4 md:mt-6 xl:hidden" [par]="p" [vs]="false" /> }
+            @if (p) { <div class="mx-auto mt-4 flex justify-center md:mt-6 xl:hidden"><gr-comp-tabla-vs [par]="p" [vs]="false" /></div> }
           </section>
 
           <div class="mt-10 md:mt-16 xl:mx-auto xl:w-full xl:max-w-[1136px]"><ng-container *ngTemplateOutlet="aviso" /></div>
