@@ -2,8 +2,8 @@ import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, computed, 
 import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { GrIcon, GrSegmented, GrSelect, GrSkeleton } from '@grcup/ui';
-import { cat, kg } from '../../core/atletas';
-import { CATEGORIAS_PESO, ComparadorApi, type AtletaComparable, type Lado, type ListaComparador } from '../../core/comparador';
+import { CATEGORIAS_IPF, cat, kg } from '../../core/atletas';
+import { ComparadorApi, type AtletaComparable, type Lado, type ListaComparador } from '../../core/comparador';
 import { I18n } from '../../core/i18n';
 import { JuegosEnVivo } from '../../core/juegos';
 import { CompAvatar, CompLado } from './piezas';
@@ -207,7 +207,7 @@ export class CompPanel {
   protected readonly sexos = computed(() => [{ value: 'M', label: this.tx().hombres }, { value: 'F', label: this.tx().mujeres }]);
   protected readonly pesos = computed(() => {
     const s = this.filtros().sexo;
-    return s ? CATEGORIAS_PESO[s] : [...CATEGORIAS_PESO.M, ...CATEGORIAS_PESO.F].filter((c, i, a) => a.indexOf(c) === i);
+    return s ? CATEGORIAS_IPF[s] : [...CATEGORIAS_IPF.M, ...CATEGORIAS_IPF.F].filter((c, i, a) => a.indexOf(c) === i);
   });
   protected readonly hayFiltros = computed(() => { const f = this.filtros(); return !!(f.nivel || f.sexo || f.categoria); });
   protected readonly resumenFiltros = computed(() => {
