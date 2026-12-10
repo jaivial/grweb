@@ -30,10 +30,10 @@ const T = {
     <div class="flex items-center gap-2"><gr-comp-lado [lado]="lado()" /><span class="text-mono-xs text-text-tertiary">{{ t.atleta(lado().toUpperCase()) }}</span></div>
     <label class="relative">
       <span class="sr-only">{{ t.atleta(lado().toUpperCase()) }}</span>
-      <gr-icon name="search" [size]="18" class="absolute top-1/2 left-3 -translate-y-1/2 text-text-tertiary" />
+      <gr-icon name="search" [size]="18" class="absolute top-1/2 left-3 z-10 -translate-y-1/2 text-text-tertiary" />
       <input #campo type="search" role="combobox" autocomplete="off" [attr.aria-expanded]="abierto()" [attr.aria-controls]="idLista" [attr.aria-activedescendant]="activo() >= 0 ? idLista + '-' + activo() : null"
         [placeholder]="t.ph" [value]="q()" (input)="escribir($any($event.target).value)" (keydown)="teclado($event)" (focus)="q().length >= 2 && abierto.set(true)" (blur)="cerrarLuego()"
-        class="h-12 w-full rounded-md border border-line-strong bg-bg-field/90 pr-11 pl-10 text-body-m backdrop-blur placeholder:text-text-muted focus:border-accent-text focus:outline-none [&::-webkit-search-cancel-button]:hidden" />
+        class="h-12 w-full rounded-md border border-line-strong bg-bg-field pr-11 pl-10 text-body-m placeholder:text-text-muted focus:border-accent-text focus:outline-none [&::-webkit-search-cancel-button]:hidden" />
       @if (q()) { <button type="button" (click)="escribir(''); campo.focus()" [attr.aria-label]="t.borrar" class="absolute top-1/2 right-2.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-text-tertiary hover:text-text-primary"><gr-icon name="x" [size]="14" /></button> }
     </label>
     @if (abierto()) {
