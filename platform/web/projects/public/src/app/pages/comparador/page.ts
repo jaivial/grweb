@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, PLATFORM_ID, PendingTasks, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { GrButton, GrIcon, GrSheet, GrSkeleton, GrToasts } from '@grcup/ui';
@@ -44,7 +44,7 @@ const T = {
   selector: 'gr-comparador-page',
   imports: [NgTemplateOutlet, RouterLink, LocPipe, GrButton, GrIcon, GrSheet, GrSkeleton, Navbar, Footer, FxTormenta, CompPanel, CompCabecera, CompTablaVs, CompVs, CompSelector],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:keydown.escape)': 'cerrarModal()', '(document:keydown.capture)': 'escEnModal($event)' },
+  host: { '(document:keydown.escape)': 'cerrarModal()' },
   template: `
     @let t = tx();
     @let p = par();
@@ -217,6 +217,17 @@ export class ComparadorPage {
     });
     inject(DestroyRef).onDestroy(() => clearTimeout(this.cierrePanel));
     if (this.browser) {
+      // Esc with the modal open (also over the mobile sheet) closes only the modal: a capture listener on the document
+      // runs before every bubble listener of the page and stops the event there.
+      const esc = (e: KeyboardEvent) => {
+        if (this.modal() && e.key === 'Escape') {
+          e.stopImmediatePropagation();
+          this.cerrarModal();
+        }
+      };
+      const doc = inject(DOCUMENT);
+      doc.addEventListener('keydown', esc, true);
+      inject(DestroyRef).onDestroy(() => doc.removeEventListener('keydown', esc, true));
       this.vivo.conectar();
       inject(DestroyRef).onDestroy(() => this.vivo.desconectar());
       let v0 = this.vivo.versionComparador();
@@ -284,15 +295,6 @@ export class ComparadorPage {
     }, 260);
   }
 
-  /** Esc with the modal open closes only the modal (capture phase: the sheet behind it keeps listening to nothing). */
-  protected escEnModal(ev: Event): void {
-    const e = ev as KeyboardEvent;
-    if (this.modal() && e.key === 'Escape') {
-      e.stopImmediatePropagation();
-      e.preventDefault();
-      this.cerrarModal();
-    }
-  }
 
   private disparador: HTMLElement | null = null;
   protected abrirModal(e: Event): void {
