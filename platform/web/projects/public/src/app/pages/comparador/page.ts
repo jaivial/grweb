@@ -44,7 +44,7 @@ const T = {
   selector: 'gr-comparador-page',
   imports: [NgTemplateOutlet, RouterLink, LocPipe, GrButton, GrIcon, GrSheet, GrSkeleton, Navbar, Footer, FxTormenta, CompPanel, CompCabecera, CompTablaVs, CompVs, CompSelector],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:keydown.escape)': 'modal.set(false)' },
+  host: { '(document:keydown.escape)': 'cerrarModal()', '(document:keydown.capture)': 'escEnModal($event)' },
   template: `
     @let t = tx();
     @let p = par();
@@ -72,16 +72,18 @@ const T = {
           <!-- Selector atleta A | B (desktop · tablet) -->
           <div class="mt-8 hidden justify-between gap-6 md:flex">
             @for (l of lados; track l) {
-              <gr-comp-selector class="max-w-[340px] xl:max-w-[420px]" [lado]="l" [actual]="slug(l)" [rival]="slug(otro(l))" [filtrosAbiertos]="panel() === l" [nFiltros]="nFiltros(l)"
-                (elegir)="elegir(l, $event)" (filtros)="panel.set(panel() === l ? null : l)" />
+              <gr-comp-selector class="max-w-[340px] xl:max-w-[420px]" [lado]="l" [actual]="slug(l)" [rival]="slug(otro(l))" [filtrosAbiertos]="panel() === l && !panelSaliendo()" [nFiltros]="nFiltros(l)"
+                (elegir)="elegir(l, $event)" (filtros)="alternarPanel(l)" />
             }
           </div>
           <!-- Comparador / Panel filtros: height 0→auto + opacity, 260 ms -->
           @if (panel(); as l) {
-            <div class="mt-6 hidden grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-[260ms] ease-[cubic-bezier(.22,1,.36,1)] starting:grid-rows-[0fr] starting:opacity-0 md:grid">
+            <div class="mt-6 hidden grid transition-[grid-template-rows,opacity,margin] duration-[260ms] ease-[cubic-bezier(.22,1,.36,1)] starting:grid-rows-[0fr] starting:mt-0 starting:opacity-0 md:grid"
+              [class.grid-rows-[1fr]]="!panelSaliendo()" [class.grid-rows-[0fr]]="panelSaliendo()" [class.mt-0]="panelSaliendo()" [class.opacity-0]="panelSaliendo()"
+              [class.pointer-events-none]="panelSaliendo()" [attr.aria-hidden]="panelSaliendo() || null" [attr.inert]="panelSaliendo() ? '' : null">
               <div class="min-h-0 overflow-hidden">
                 <gr-comp-panel class="mx-auto max-w-[1136px] rounded-[20px] border border-line-strong bg-bg-surface py-6 shadow-[0_24px_60px_rgb(0_0_0/0.55)] xl:px-8" [lado]="l" [actual]="slug(l)" [rival]="slug(otro(l))"
-                  [filtros]="filtrosDe(l)" (filtrosChange)="ponerFiltros(l, $event)" (elegir)="elegir(l, $event)" (cerrar)="panel.set(null)">
+                  [filtros]="filtrosDe(l)" (filtrosChange)="ponerFiltros(l, $event)" (elegir)="elegir(l, $event)" (cerrar)="cerrarPanel()">
                   <ng-container *ngTemplateOutlet="aviso" />
                 </gr-comp-panel>
               </div>
@@ -99,7 +101,7 @@ const T = {
                 </div>
               }
               @if (p) {
-                <div class="order-2 mt-[70px] hidden w-[600px] xl:block"><gr-comp-tabla-vs [par]="p" /></div>
+                <div class="order-2 mt-[70px] hidden min-w-0 flex-1 px-4 xl:block xl:max-w-[600px]"><gr-comp-tabla-vs [par]="p" /></div>
               }
               <div class="absolute top-16 left-1/2 z-10 -translate-x-1/2 md:top-[124px] xl:hidden"><gr-comp-vs [grande]="false" /></div>
             </div>
@@ -122,7 +124,7 @@ const T = {
         </div>
         <div class="flex flex-col gap-3 md:flex-row md:items-center">
           <a grButton variant="primary" [routerLink]="'/area-atleta' | loc" [queryParams]="{ vista: 'perfil' }">{{ t.completar }}</a>
-          <button grButton variant="outline" (click)="modal.set(true)">{{ t.porQue }}</button>
+          <button grButton variant="outline" (click)="abrirModal($event)">{{ t.porQue }}</button>
         </div>
       </aside>
     </ng-template>
@@ -154,16 +156,16 @@ const T = {
 
     @if (modal()) {
       <div class="fixed inset-0 z-[70] flex items-center justify-center p-4">
-        <button type="button" tabindex="-1" class="absolute inset-0 bg-bg-deep/80 backdrop-blur-[8px]" [attr.aria-label]="t.ahoraNo" (click)="modal.set(false)"></button>
+        <button type="button" tabindex="-1" class="absolute inset-0 bg-bg-deep/80 backdrop-blur-[8px]" [attr.aria-label]="t.ahoraNo" (click)="cerrarModal()"></button>
         <div #dialogo role="dialog" aria-modal="true" aria-labelledby="comp-modal-t" tabindex="-1"
           class="relative flex w-full max-w-[440px] flex-col gap-4 rounded-2xl border border-line-strong bg-bg-raised p-6 shadow-card outline-none transition-[opacity,scale] duration-200 starting:scale-95 starting:opacity-0">
           <div class="flex items-start gap-3">
             <h2 id="comp-modal-t" class="flex-1 text-h4">{{ t.modalT }}</h2>
-            <button type="button" (click)="modal.set(false)" [attr.aria-label]="t.ahoraNo" class="-m-2 flex size-11 items-center justify-center text-text-secondary hover:text-text-primary"><gr-icon name="x" [size]="18" /></button>
+            <button type="button" (click)="cerrarModal()" [attr.aria-label]="t.ahoraNo" class="-m-2 flex size-11 items-center justify-center text-text-secondary hover:text-text-primary"><gr-icon name="x" [size]="18" /></button>
           </div>
           <p class="text-body-s text-text-secondary">{{ t.modalD }}</p>
           <div class="flex flex-wrap justify-end gap-3">
-            <button grButton variant="outline" (click)="modal.set(false)">{{ t.ahoraNo }}</button>
+            <button grButton variant="outline" (click)="cerrarModal()">{{ t.ahoraNo }}</button>
             <a grButton variant="primary" [routerLink]="'/area-atleta' | loc" [queryParams]="{ vista: 'perfil' }" (click)="modal.set(false)">{{ t.irArea }}</a>
           </div>
         </div>
@@ -186,6 +188,8 @@ export class ComparadorPage {
   protected readonly par = signal<ParComparador | null>(null);
   protected readonly estado = signal<'ok' | 'vacio' | 'fallo'>('ok');
   protected readonly panel = signal<Lado | null>(null);
+  /** The open panel is collapsing (260 ms) before it leaves the DOM. */
+  protected readonly panelSaliendo = signal(false);
   protected readonly hoja = signal<Lado | null>(null);
   protected readonly qHoja = signal('');
   protected readonly filtrosHoja = signal(false);
@@ -193,6 +197,7 @@ export class ComparadorPage {
   protected readonly rayo = signal(0);
   private readonly filtros = signal<Record<Lado, FiltrosLado>>({ a: SIN_FILTROS, b: SIN_FILTROS });
   private readonly dialogo = viewChild<ElementRef<HTMLElement>>('dialogo');
+  private cierrePanel: ReturnType<typeof setTimeout> | undefined;
   private seq = 0;
 
   constructor() {
@@ -204,9 +209,7 @@ export class ComparadorPage {
       const b = this.b();
       untracked(() => void tasks.run(() => this.cargar(a, b)));
     });
-    effect(() => {
-      if (this.dialogo()) setTimeout(() => this.dialogo()?.nativeElement.focus());
-    });
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.cierrePanel));
     if (this.browser) {
       this.vivo.conectar();
       inject(DestroyRef).onDestroy(() => this.vivo.desconectar());
@@ -249,6 +252,52 @@ export class ComparadorPage {
   protected ponerFiltros(l: Lado, f: FiltrosLado): void { this.filtros.update((x) => ({ ...x, [l]: f })); }
   protected nFiltros(l: Lado): number { const f = this.filtros()[l]; return [f.nivel, f.sexo, f.categoria].filter(Boolean).length; }
 
+  protected alternarPanel(l: Lado): void {
+    if (this.panel() === l) {
+      this.cerrarPanel();
+      return;
+    }
+    clearTimeout(this.cierrePanel);
+    this.panelSaliendo.set(false);
+    this.panel.set(l);
+  }
+
+  protected cerrarPanel(): void {
+    if (!this.panel() || this.panelSaliendo()) return;
+    clearTimeout(this.cierrePanel);
+    if (!this.browser || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.panel.set(null);
+      return;
+    }
+    this.panelSaliendo.set(true);
+    this.cierrePanel = setTimeout(() => {
+      this.panel.set(null);
+      this.panelSaliendo.set(false);
+    }, 260);
+  }
+
+  /** Esc with the modal open closes only the modal (capture phase: the sheet behind it keeps listening to nothing). */
+  protected escEnModal(e: KeyboardEvent): void {
+    if (this.modal() && e.key === 'Escape') {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      this.cerrarModal();
+    }
+  }
+
+  private disparador: HTMLElement | null = null;
+  protected abrirModal(e: Event): void {
+    this.disparador = (e.currentTarget as HTMLElement | null) ?? null;
+    this.modal.set(true);
+    setTimeout(() => this.dialogo()?.nativeElement.focus());
+  }
+  protected cerrarModal(): void {
+    if (!this.modal()) return;
+    this.modal.set(false);
+    this.disparador?.focus({ preventScroll: true });
+    this.disparador = null;
+  }
+
   protected abrirHoja(l: Lado): void {
     this.qHoja.set('');
     this.filtrosHoja.set(false);
@@ -257,7 +306,7 @@ export class ComparadorPage {
 
   protected elegir(l: Lado, slug: string): void {
     if (slug === this.slug(this.otro(l)) || slug === this.slug(l)) return;
-    this.panel.set(null);
+    this.cerrarPanel();
     this.hoja.set(null);
     this.rayo.update((v) => v + 1);
     const p = this.par();

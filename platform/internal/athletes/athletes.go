@@ -251,11 +251,10 @@ func (s *Svc) change(ctx context.Context, cid uuid.UUID, ev string, data any, fn
 		if ev == "" {
 			return nil
 		}
-		if ev == "athletes.perfil_actualizado" {
-			// best lifts, «mostrar marcas», visibility or photo may have changed: open /comparador pages reload
-			if err := avisoComparador(ctx, tx, cid); err != nil {
-				return err
-			}
+		// Any athlete change (best lifts, visibility, photo, class, weigh-in…) can alter who is comparable and
+		// their GL: open /comparador pages reload (public event without data, like the version bump below).
+		if err := avisoComparador(ctx, tx, cid); err != nil {
+			return err
 		}
 		return events.Enqueue(ctx, tx, events.New(ctx, ev, data, events.Competition(cid.String()), events.ForPermission("atletas.editar")))
 	})
