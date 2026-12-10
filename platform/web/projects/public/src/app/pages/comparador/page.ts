@@ -277,7 +277,8 @@ export class ComparadorPage {
   }
 
   /** Esc with the modal open closes only the modal (capture phase: the sheet behind it keeps listening to nothing). */
-  protected escEnModal(e: KeyboardEvent): void {
+  protected escEnModal(ev: Event): void {
+    const e = ev as KeyboardEvent;
     if (this.modal() && e.key === 'Escape') {
       e.stopImmediatePropagation();
       e.preventDefault();
