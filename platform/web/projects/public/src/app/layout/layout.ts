@@ -48,7 +48,7 @@ const T = {
         { label: 'Categorías de peso', desc: 'Pesos y divisiones de edad', href: '/categorias-de-peso' },
         { label: 'Marcas mínimas', desc: 'Totales AEP-1 por categoría', href: '/marcas-minimas' },
         { label: 'Reglamento', desc: 'Intentos, jueces y equipamiento', href: '/reglamento' },
-        { label: 'Comparador de atletas', desc: 'Cara a cara de mejores marcas', href: '/comparador' },
+        { label: 'Comparador de atletas', desc: 'Cara a cara entre atletas', href: '/comparador' },
         { label: 'Alta de atleta', desc: 'Completa tu perfil', href: '/alta-atleta' },
         { label: 'Área Atleta', desc: 'Tu horario, QR y perfil', href: '/area-atleta' },
         { label: 'Resultados', desc: 'Clasificaciones por edición', href: '/resultados' },
