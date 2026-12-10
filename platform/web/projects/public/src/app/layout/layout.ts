@@ -48,6 +48,7 @@ const T = {
         { label: 'Categorías de peso', desc: 'Pesos y divisiones de edad', href: '/categorias-de-peso' },
         { label: 'Marcas mínimas', desc: 'Totales AEP-1 por categoría', href: '/marcas-minimas' },
         { label: 'Reglamento', desc: 'Intentos, jueces y equipamiento', href: '/reglamento' },
+        { label: 'Comparador de atletas', desc: 'Cara a cara de mejores marcas', href: '/comparador' },
         { label: 'Alta de atleta', desc: 'Completa tu perfil', href: '/alta-atleta' },
         { label: 'Área Atleta', desc: 'Tu horario, QR y perfil', href: '/area-atleta' },
         { label: 'Resultados', desc: 'Clasificaciones por edición', href: '/resultados' },
@@ -76,7 +77,7 @@ const T = {
     ] as { titulo: string; items: MegaItem[] }[],
     /** Groups of the mobile menu (Figma «Mobile menu v3»): the footer columns, shorter. */
     grupos: [
-      { titulo: 'Competición', items: [{ label: 'Categorías de peso', href: '/categorias-de-peso' }, { label: 'Marcas mínimas', href: '/marcas-minimas' }, { label: 'Reglamento', href: '/reglamento' }, { label: 'Atletas', href: '/atletas' }, { label: 'Alta de atleta', href: '/alta-atleta' }] },
+      { titulo: 'Competición', items: [{ label: 'Categorías de peso', href: '/categorias-de-peso' }, { label: 'Marcas mínimas', href: '/marcas-minimas' }, { label: 'Reglamento', href: '/reglamento' }, { label: 'Atletas', href: '/atletas' }, { label: 'Comparador de atletas', href: '/comparador' }, { label: 'Alta de atleta', href: '/alta-atleta' }] },
       { titulo: 'El campeonato', items: [{ label: 'Cómo será', href: '/#montaje' }, { label: 'Resultados', href: '/resultados' }, { label: 'Galería', href: '/galeria' }, { label: 'Edición 2025', href: '/ediciones/2025' }] },
       { titulo: 'Juegos', items: [{ label: 'GRS Fantasy', href: '/fantasy' }, { label: 'Porra', href: '/porra' }, { label: 'Rifa', href: '/sorteo' }] },
       { titulo: 'Visita y comunidad', items: [{ label: 'Cómo llegar', href: '/como-llegar' }, { label: 'Preguntas frecuentes', href: '/preguntas-frecuentes' }, { label: 'Voluntarios', href: '/voluntarios' }, { label: 'Blog', href: '/blog' }] },
@@ -103,6 +104,7 @@ const T = {
         { label: 'Weight classes', desc: 'Weights and age divisions', href: '/categorias-de-peso' },
         { label: 'Qualifying totals', desc: 'AEP-1 totals by class', href: '/marcas-minimas' },
         { label: 'Rules', desc: 'Attempts, referees and equipment', href: '/reglamento' },
+        { label: 'Athlete comparison', desc: 'Best lifts, head to head', href: '/comparador' },
         { label: 'Athlete sign-up', desc: 'Complete your profile', href: '/alta-atleta' },
         { label: 'Athlete Area', desc: 'Your schedule, QR and profile', href: '/area-atleta' },
         { label: 'Results', desc: 'Standings by edition', href: '/resultados' },
@@ -130,7 +132,7 @@ const T = {
       ] },
     ],
     grupos: [
-      { titulo: 'Competition', items: [{ label: 'Weight classes', href: '/categorias-de-peso' }, { label: 'Qualifying totals', href: '/marcas-minimas' }, { label: 'Rules', href: '/reglamento' }, { label: 'Athletes', href: '/atletas' }, { label: 'Athlete sign-up', href: '/alta-atleta' }] },
+      { titulo: 'Competition', items: [{ label: 'Weight classes', href: '/categorias-de-peso' }, { label: 'Qualifying totals', href: '/marcas-minimas' }, { label: 'Rules', href: '/reglamento' }, { label: 'Athletes', href: '/atletas' }, { label: 'Athlete comparison', href: '/comparador' }, { label: 'Athlete sign-up', href: '/alta-atleta' }] },
       { titulo: 'The championship', items: [{ label: 'What it will look like', href: '/#montaje' }, { label: 'Results', href: '/resultados' }, { label: 'Gallery', href: '/galeria' }, { label: '2025 edition', href: '/ediciones/2025' }] },
       { titulo: 'Games', items: [{ label: 'GRS Fantasy', href: '/fantasy' }, { label: 'Pool', href: '/porra' }, { label: 'Raffle', href: '/sorteo' }] },
       { titulo: 'Visit and community', items: [{ label: 'Getting there', href: '/como-llegar' }, { label: 'FAQ', href: '/preguntas-frecuentes' }, { label: 'Volunteers', href: '/voluntarios' }, { label: 'Blog', href: '/blog' }] },
