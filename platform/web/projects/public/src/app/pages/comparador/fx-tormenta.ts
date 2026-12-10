@@ -7,7 +7,7 @@ import type * as THREE from 'three';
  * behind them (only its glow and a few segments peek between the masses) and low smoke. Three.js, loaded on demand in
  * the browser; fixed layer behind the page, pointer-events none, aria-hidden. With prefers-reduced-motion, without
  * WebGL or during SSR only the static gradient (the Figma frame) is painted. Fills its parent (the page pins it to the
- * viewport). `relampago`: bump it to strike now
+ * viewport) and stops rendering while the tab is hidden or the layer is out of view. `relampago`: bump it to strike now
  * (a new rival was chosen).
  */
 @Component({
@@ -156,10 +156,17 @@ export class FxTormenta {
       return 0;
     };
 
+    // out of view (the visitor is reading the footer): nothing to render
+    let visible = true;
+    const io = new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+    });
+    io.observe(canvas);
+
     let raf = 0;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
-      if (document.hidden) return;
+      if (document.hidden || !visible) return;
       if (inicio < 0 && now > proximo) {
         inicio = now;
         cual = Math.random() < 0.5 ? 0 : 1;
@@ -202,6 +209,7 @@ export class FxTormenta {
     return () => {
       this.golpe = null;
       cancelAnimationFrame(raf);
+      io.disconnect();
       clearTimeout(t);
       removeEventListener('resize', alCambiar);
       geo.dispose();
