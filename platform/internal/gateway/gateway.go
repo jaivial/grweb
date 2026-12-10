@@ -60,7 +60,7 @@ var routeTable = func() []route {
 		{p + `inscripcion(/|$)`, "athletes"},
 		{`^/api/webhooks/pagos/inscripciones$`, "athletes"},
 		{`^/api/pagos/simulado/athletes/`, "athletes"},
-		{p + `(atletas|participantes|seguimientos)(/|$)`, "athletes"},
+		{p + `(atletas|participantes|seguimientos|comparador)(/|$)`, "athletes"},
 		// El alta de atleta es de athletes (si no, cae en la regla genérica de competition).
 		{p + `alta-atleta(/|$)`, "athletes"},
 		{p + `autorizacion(/|$)`, "athletes"},

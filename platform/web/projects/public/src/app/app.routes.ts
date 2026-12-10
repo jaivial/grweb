@@ -17,6 +17,7 @@ const paginas: Routes = [
   { path: 'reglamento', loadComponent: () => import('./pages/reglamento').then((m) => m.ReglamentoPage) },
   { path: 'atletas', loadComponent: () => import('./pages/atletas').then((m) => m.AtletasPage) },
   { path: 'atletas/:slug', loadComponent: () => import('./pages/atletas').then((m) => m.AtletaPage) },
+  { path: 'comparador', loadComponent: () => import('./pages/comparador/page').then((m) => m.ComparadorPage) },
   { path: 'participantes', loadComponent: () => import('./pages/atletas').then((m) => m.ParticipantesPage) },
   { path: 'horarios', loadComponent: () => import('./pages/horarios').then((m) => m.HorariosPage) },
   { path: 'novedades/confirmar', loadComponent: () => import('./pages/novedades').then((m) => m.NovedadesConfirmarPage) },

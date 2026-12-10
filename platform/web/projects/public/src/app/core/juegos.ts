@@ -1068,6 +1068,8 @@ export class JuegosEnVivo {
   readonly activo = signal<boolean | null>(null);
   /** Schedule events seen on the stream (publish, withdraw, changes, «Publicar horarios»): the home reloads its section. */
   readonly versionHorarios = signal(0);
+  /** «atletas.comparador»: an athlete changed best lifts, visibility or photo; /comparador reloads its lists. */
+  readonly versionComparador = signal(0);
 
   /** Abre la suscripción (refcount: la comparten varias páginas). */
   conectar(): void {
@@ -1125,6 +1127,7 @@ export class JuegosEnVivo {
     es.addEventListener('fantasy.atletas', () => this.version.update((v) => v + 1));
     // The home reuses this stream (one connection) to reload its schedule section live.
     for (const ev of EVENTOS_HORARIOS) es.addEventListener(ev, () => this.versionHorarios.update((v) => v + 1));
+    es.addEventListener('atletas.comparador', () => this.versionComparador.update((v) => v + 1));
   }
 
   /**
