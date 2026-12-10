@@ -46,6 +46,7 @@ func TestMatch(t *testing.T) {
 		{"/api/competiciones/grc-2026/directo", "live"},
 		{"/api/competiciones/grc-2026/resultados/categoria", "live"},
 		{"/api/competiciones/grc-2026/atletas", "athletes"},
+		{"/api/competiciones/grc-2026/comparador/atletas", "athletes"},
 		{"/api/competiciones/grc-2026/inscripcion", "athletes"},
 		{"/api/webhooks/pagos/inscripciones", "athletes"},
 		{"/api/pagos/simulado/athletes/checkout", "athletes"},

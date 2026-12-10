@@ -77,7 +77,7 @@ const T = {
         </div>
         <div class="flex flex-col gap-2">
           @if (modo() === 'tabla') { <span class="text-mono-xs text-text-tertiary">{{ t.peso }}</span> }
-          <gr-select tipo="filtro" [etiqueta]="t.pesoP" [attr.aria-label]="t.peso" [ngModel]="filtros().categoria" (ngModelChange)="poner({ categoria: $event })">
+          <gr-select tipo="filtro" [etiqueta]="t.pesoP" [aria-label]="t.peso" [ngModel]="filtros().categoria" (ngModelChange)="poner({ categoria: $event })">
             <option value="">{{ t.todas }}</option>
             @for (c of pesos(); track c) { <option [value]="c">{{ cat(c) }} kg</option> }
           </gr-select>
@@ -85,7 +85,7 @@ const T = {
         @if (hayFiltros()) { <button type="button" (click)="filtros.set(SIN)" class="min-h-11 text-left text-label-s text-accent-text hover:text-text-primary">{{ t.limpiar }}</button> }
       </div>
     }
-    @if (modo() === 'tarjetas' && l) { <p class="text-mono-xs text-text-tertiary" aria-live="polite">{{ cargando() ? t.actualizando : q() ? l.total + ' · «' + q() + '»' : t.contador(l.total) }}</p> }
+    @if (modo() === 'tarjetas' && l) { <p class="text-mono-xs text-text-tertiary" aria-live="polite">{{ cargando() ? t.actualizando : t.contador(l.total) }}</p> }
 
     @if (fallo()) {
       <p class="flex items-center gap-3 px-4 text-body-s text-text-secondary">{{ t.fallo }} <button type="button" class="text-label-s text-accent-text" (click)="cargar()">{{ t.reintentar }}</button></p>
