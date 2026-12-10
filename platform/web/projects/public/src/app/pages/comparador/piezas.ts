@@ -14,8 +14,8 @@ const BN = 'grayscale contrast-[1.15]';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-line-strong bg-[linear-gradient(135deg,#2b2527,#141112)]', '[style.width.px]': 'px()', '[style.height.px]': 'px()' },
   template: `
-    @if (atleta().fotoUrl && !roto()) {
-      <img [src]="atleta().fotoUrl" alt="" loading="lazy" decoding="async" (error)="roto.set(true)" class="size-full object-cover ${BN}"
+    @if (atleta().fotoUrl && roto() !== atleta().fotoUrl) {
+      <img [src]="atleta().fotoUrl" alt="" loading="lazy" decoding="async" (error)="roto.set(atleta().fotoUrl)" class="size-full object-cover ${BN}"
         [style.object-position]="atleta().focalX + '% ' + atleta().focalY + '%'" />
     } @else {
       <span class="font-display leading-none text-text-primary" [style.font-size.px]="px() * 0.4">{{ atleta().iniciales }}</span>
@@ -26,7 +26,8 @@ export class CompAvatar {
   readonly atleta = input.required<AtletaComparable>();
   readonly size = input<'l' | 'm' | 's'>('m');
   protected readonly px = computed(() => ({ l: 64, m: 40, s: 32 })[this.size()]);
-  protected readonly roto = signal(false);
+  /** URL of the photo that failed to load (another athlete\'s photo still tries). */
+  protected readonly roto = signal('');
 }
 
 /** Comparador / Etiqueta lado (Punto | Pill): A red, B white. */
@@ -77,8 +78,8 @@ export class CompVs {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'relative block overflow-hidden rounded-2xl border border-line-strong bg-bg-card max-md:rounded-lg w-[156px] h-[200px] md:w-[248px] md:h-[320px] xl:w-[340px] xl:h-[440px]' },
   template: `
-    @if (atleta().fotoUrl && !roto()) {
-      <img [src]="atleta().fotoUrl" [alt]="atleta().nombre + ' ' + atleta().apellidos" decoding="async" (error)="roto.set(true)"
+    @if (atleta().fotoUrl && roto() !== atleta().fotoUrl) {
+      <img [src]="atleta().fotoUrl" [alt]="atleta().nombre + ' ' + atleta().apellidos" decoding="async" (error)="roto.set(atleta().fotoUrl)"
         class="absolute inset-0 size-full object-cover ${BN}" [style.object-position]="atleta().focalX + '% ' + atleta().focalY + '%'" />
     } @else {
       <div class="absolute inset-0 flex items-center justify-center bg-[linear-gradient(120deg,#2b2527,#0e0c0d)] pb-[12%]">
@@ -92,7 +93,8 @@ export class CompVs {
 export class CompRetrato {
   readonly atleta = input.required<AtletaComparable>();
   readonly lado = input.required<Lado>();
-  protected readonly roto = signal(false);
+  /** URL of the photo that failed to load (another athlete\'s photo still tries). */
+  protected readonly roto = signal('');
 }
 
 /** Comparador / Cabecera atleta: retrato + nombre + club + chips (peso, nivel AEP) + «Ver perfil». */

@@ -32,7 +32,7 @@ const T = {
       <span class="sr-only">{{ t.atleta(lado().toUpperCase()) }}</span>
       <gr-icon name="search" [size]="18" class="absolute top-1/2 left-3 -translate-y-1/2 text-text-tertiary" />
       <input #campo type="search" role="combobox" autocomplete="off" [attr.aria-expanded]="abierto()" [attr.aria-controls]="idLista" [attr.aria-activedescendant]="activo() >= 0 ? idLista + '-' + activo() : null"
-        [placeholder]="t.ph" [value]="q()" (input)="escribir($any($event.target).value)" (keydown)="teclado($event)" (focus)="q().length >= 2 && abierto.set(true)"
+        [placeholder]="t.ph" [value]="q()" (input)="escribir($any($event.target).value)" (keydown)="teclado($event)" (focus)="q().length >= 2 && abierto.set(true)" (blur)="cerrarLuego()"
         class="h-12 w-full rounded-md border border-line-strong bg-bg-field/90 pr-11 pl-10 text-body-m backdrop-blur placeholder:text-text-muted focus:border-accent-text focus:outline-none [&::-webkit-search-cancel-button]:hidden" />
       @if (q()) { <button type="button" (click)="escribir(''); campo.focus()" [attr.aria-label]="t.borrar" class="absolute top-1/2 right-2.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-text-tertiary hover:text-text-primary"><gr-icon name="x" [size]="14" /></button> }
     </label>
@@ -55,7 +55,7 @@ const T = {
         @if (resultados().length) { <p class="px-3 pt-2 pb-1.5 text-body-xs text-text-muted">{{ t.ayuda(total()) }}</p> }
       </div>
     }
-    <button type="button" (click)="filtros.emit()" [attr.aria-expanded]="filtrosAbiertos()"
+    <button type="button" (click)="abierto.set(false); filtros.emit()" [attr.aria-expanded]="filtrosAbiertos()"
       class="inline-flex h-11 w-fit items-center gap-2 rounded-pill border px-3.5 text-label-s transition-colors" [class]="filtrosAbiertos() ? 'border-accent bg-bg-raised' : 'border-line-strong bg-bg-card/80 hover:border-line-hover'">
       <gr-icon name="sliders" [size]="16" />{{ t.filtros }}
       @if (nFiltros()) { <span class="rounded-pill bg-accent px-1.5 text-label-xs text-white">{{ nFiltros() }}</span> }
@@ -133,6 +133,10 @@ export class CompSelector {
     this.elegir.emit(a.slug);
     this.q.set('');
     this.abierto.set(false);
+  }
+
+  protected cerrarLuego(): void {
+    setTimeout(() => this.abierto.set(false), 150);
   }
 
   protected fuera(e: MouseEvent): void {

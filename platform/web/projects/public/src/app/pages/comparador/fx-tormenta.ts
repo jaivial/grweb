@@ -63,13 +63,13 @@ export class FxTormenta {
     flash.position.set(0, 0, 400);
     scene.add(flash);
 
-    const humoTex = new T.CanvasTexture(textura(256, 48, 0.9));
+    const humoTex = new T.CanvasTexture(textura(256, 70, 1));
     const nubes: { m: THREE.Mesh; giro: number; fase: number; x: number; amp: number }[] = [];
     const humos: { m: THREE.Mesh; v: number }[] = [];
     const geo = new T.PlaneGeometry(1, 1);
     const matNube = new T.MeshLambertMaterial({ map: humoTex, transparent: true, depthWrite: false, color: 0x3a3234, opacity: 0.95 });
     const matBorde = new T.MeshLambertMaterial({ map: humoTex, transparent: true, depthWrite: false, color: 0x6a5e61, opacity: 0.35 });
-    const matHumo = new T.MeshBasicMaterial({ map: humoTex, transparent: true, depthWrite: false, color: 0x9ca3af, opacity: 0.1 });
+    const matHumo = new T.MeshBasicMaterial({ map: humoTex, transparent: true, depthWrite: false, color: 0x9ca3af, opacity: 0.07 });
 
     const rayoTex = new T.CanvasTexture(rayo(256, 640));
     const matRayo = new T.MeshBasicMaterial({ map: rayoTex, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 });
@@ -226,7 +226,8 @@ function textura(n: number, blobs: number, alfa: number): HTMLCanvasElement {
     const y = n / 2 + Math.sin(a) * d;
     const r = n * (0.1 + rnd() * 0.16);
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
-    gr.addColorStop(0, `rgba(255,255,255,${alfa * 0.35})`);
+    gr.addColorStop(0, `rgba(255,255,255,${alfa * 0.6})`);
+    gr.addColorStop(0.55, `rgba(255,255,255,${alfa * 0.4})`);
     gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr;
     g.beginPath();

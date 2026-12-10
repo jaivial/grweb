@@ -19,7 +19,7 @@ export const SIN_FILTROS: FiltrosLado = { nivel: '', sexo: '', categoria: '', pa
 
 const T = {
   es: {
-    elige: (l: string) => 'Elige al atleta ' + l, cerrar: 'Cerrar', nivel: 'Nivel AEP', sexo: 'Sexo', peso: 'Categoría de peso', pesoP: 'Peso:', todas: 'Todas',
+    elige: (l: string) => 'Elige al atleta ' + l, cerrar: 'Cerrar', nivel: 'Nivel AEP', sexo: 'Sexo', peso: 'Categoría de peso', pesoP: 'Peso', todas: 'Todas',
     hombres: 'Hombres', mujeres: 'Mujeres', limpiar: 'Limpiar filtros', enVivo: 'En directo', actualizando: 'Actualizando…',
     resumen: (n: number, p: number, ps: number) => n + (n === 1 ? ' atleta' : ' atletas') + ' con marcas · página ' + p + ' de ' + ps,
     rango: (a: number, b: number, n: number) => 'Mostrando ' + a + '–' + b + ' de ' + n, atleta: 'Atleta', sexoC: 'Sexo', catC: 'Cat.', nivelC: 'Nivel', total: 'Total', gl: 'GL',
@@ -27,7 +27,7 @@ const T = {
     pag: 'Paginación', ant: 'Página anterior', sig: 'Página siguiente', fallo: 'No hemos podido cargar los atletas.', reintentar: 'Reintentar', contador: (n: number) => n + (n === 1 ? ' atleta con marcas' : ' atletas con marcas'),
   },
   en: {
-    elige: (l: string) => 'Pick athlete ' + l, cerrar: 'Close', nivel: 'AEP level', sexo: 'Sex', peso: 'Weight class', pesoP: 'Weight:', todas: 'All',
+    elige: (l: string) => 'Pick athlete ' + l, cerrar: 'Close', nivel: 'AEP level', sexo: 'Sex', peso: 'Weight class', pesoP: 'Weight', todas: 'All',
     hombres: 'Men', mujeres: 'Women', limpiar: 'Clear filters', enVivo: 'Live', actualizando: 'Updating…',
     resumen: (n: number, p: number, ps: number) => n + (n === 1 ? ' athlete' : ' athletes') + ' with lifts · page ' + p + ' of ' + ps,
     rango: (a: number, b: number, n: number) => 'Showing ' + a + '–' + b + ' of ' + n, atleta: 'Athlete', sexoC: 'Sex', catC: 'Class', nivelC: 'Level', total: 'Total', gl: 'GL',
