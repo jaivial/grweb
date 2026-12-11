@@ -128,7 +128,7 @@ func (s *Svc) registerGmail() {
 				if _, err := tx.Exec(ctx, `DELETE FROM integraciones WHERE competition_id = $1 AND tipo = 'gmail'`, in.CID); err != nil {
 					return err
 				}
-				return events.Enqueue(ctx, tx, events.New(ctx, "competition.integracion_actualizada", map[string]any{"tipo": "gmail", "secretoCambiado": true},
+				return events.Enqueue(ctx, tx, events.New(ctx, "competition.integracion_actualizada", map[string]any{"tipo": "gmail", "secretoCambiado": true, "accion": "desconectado"},
 					events.Competition(in.CID.String()), events.ForPermission("integraciones.config")))
 			})
 		})
@@ -209,7 +209,7 @@ func (s *Svc) registerGmail() {
 				cid, cfg, s.box.Seal([]byte(refresh), cid.String()+"/gmail"), crypto.Mask(email)); err != nil {
 				return err
 			}
-			return events.Enqueue(ctx, tx, events.New(ctx, "competition.integracion_actualizada", map[string]any{"tipo": "gmail", "secretoCambiado": true},
+			return events.Enqueue(ctx, tx, events.New(ctx, "competition.integracion_actualizada", map[string]any{"tipo": "gmail", "secretoCambiado": true, "accion": "conectado"},
 				events.Competition(cid.String()), events.ForPermission("integraciones.config")))
 		})
 		if err != nil {
