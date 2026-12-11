@@ -29,11 +29,20 @@ type smtpCfg struct {
 	Host, Port, User, Pass, TLS, From, FromName string
 	Propio                                      bool   // from the competition's integration (not the platform's)
 	Gmail                                       string // refresh token of the competition's Gmail (Google OAuth): send with the Gmail API
+	SoloGmail                                   bool   // production: Gmail is the only email provider; never fall back to SMTP
 }
+
+// soloGmail: in production every email goes through the competition's connected Gmail. SMTP only exists in
+// QA/dev (Mailpit) and as a legacy integration there; a missing or revoked Gmail pauses the queue instead of
+// silently trying an SMTP server nobody configured.
+func soloGmail() bool { return config.Str("SERVICE_ENV", "dev") == "prod" }
 
 func (c smtpCfg) servidor() string {
 	if c.Gmail != "" {
 		return "Gmail API (" + c.From + ")"
+	}
+	if c.SoloGmail {
+		return "Gmail API (sin conectar)"
 	}
 	return c.Host + ":" + c.Port
 }
@@ -46,6 +55,9 @@ func plataformaSMTP() smtpCfg {
 // smtpDe returns the competition's SMTP integration (cached 1 min) or the platform's when it has none.
 func (s *Svc) smtpDe(ctx context.Context, cid uuid.UUID) smtpCfg {
 	if cid == uuid.Nil {
+		if soloGmail() {
+			return smtpCfg{From: config.Str("MAIL_FROM", "no-responder@grscup.com"), FromName: config.Str("MAIL_FROM_NAME", "GR Cup"), SoloGmail: true}
+		}
 		return plataformaSMTP()
 	}
 	s.smtpMu.Lock()
@@ -55,25 +67,30 @@ func (s *Svc) smtpDe(ctx context.Context, cid uuid.UUID) smtpCfg {
 	}
 	s.smtpMu.Unlock()
 	cfg := plataformaSMTP()
+	if soloGmail() {
+		cfg = smtpCfg{From: config.Str("MAIL_FROM", "no-responder@grscup.com"), FromName: config.Str("MAIL_FROM_NAME", "GR Cup"), SoloGmail: true}
+	}
 	var out struct {
 		Config  map[string]string `json:"config"`
 		Secreto string            `json:"secreto"`
 	}
 	if err := s.comp.Do(ctx, http.MethodGet, "/internal/competiciones/"+cid.String()+"/integraciones/gmail", nil, &out); err == nil && out.Secreto != "" && out.Config["remitente"] != "" {
 		cfg = smtpCfg{From: out.Config["remitente"], FromName: plataformaSMTP().FromName, Gmail: out.Secreto, Propio: true}
-	} else if err := s.comp.Do(ctx, http.MethodGet, "/internal/competiciones/"+cid.String()+"/integraciones/smtp", nil, &out); err == nil && out.Config["host"] != "" {
-		c := out.Config
-		cfg = smtpCfg{Host: c["host"], Port: c["puerto"], User: c["usuario"], Pass: out.Secreto, TLS: c["tls"], From: c["remitente"], FromName: c["nombreRemitente"], Propio: true}
-		if cfg.Port == "" {
-			cfg.Port = "587"
-		}
-		if cfg.From == "" {
-			cfg.From = plataformaSMTP().From
-		}
-	} else if err != nil {
-		var p *problem.Error
-		if !errors.As(err, &p) || p.Status != http.StatusNotFound {
-			s.a.Log.Warn("integración smtp no disponible; se usa la del sistema", "err", err)
+	} else if !soloGmail() {
+		if err := s.comp.Do(ctx, http.MethodGet, "/internal/competiciones/"+cid.String()+"/integraciones/smtp", nil, &out); err == nil && out.Config["host"] != "" {
+			c := out.Config
+			cfg = smtpCfg{Host: c["host"], Port: c["puerto"], User: c["usuario"], Pass: out.Secreto, TLS: c["tls"], From: c["remitente"], FromName: c["nombreRemitente"], Propio: true}
+			if cfg.Port == "" {
+				cfg.Port = "587"
+			}
+			if cfg.From == "" {
+				cfg.From = plataformaSMTP().From
+			}
+		} else if err != nil {
+			var p *problem.Error
+			if !errors.As(err, &p) || p.Status != http.StatusNotFound {
+				s.a.Log.Warn("integración de email no disponible", "err", err)
+			}
 		}
 	}
 	s.smtpMu.Lock()
@@ -86,6 +103,7 @@ func (s *Svc) smtpDe(ctx context.Context, cid uuid.UUID) smtpCfg {
 type errEnvio struct {
 	permanente bool
 	servidor   bool // the server itself failed (connection, auth): opens the circuit
+	pausa      bool // provider not connected/revoked: wait in queue without burning attempts
 	msg        string
 }
 
@@ -117,6 +135,9 @@ func (a insecurePlain) Next(_ []byte, more bool) ([]byte, error) {
 func enviarSMTP(ctx context.Context, c smtpCfg, to string, r Render, cabeceras map[string]string) (string, error) {
 	if c.Gmail != "" {
 		return enviarGmail(ctx, c, to, r, cabeceras)
+	}
+	if c.SoloGmail {
+		return "", &errEnvio{servidor: true, pausa: true, msg: "Gmail no conectado (vuelve a conectar Gmail en Sistema e integraciones)"}
 	}
 	d := net.Dialer{Timeout: 10 * time.Second}
 	var conn net.Conn
