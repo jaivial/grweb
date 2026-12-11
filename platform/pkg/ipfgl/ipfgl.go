@@ -2,7 +2,11 @@
 // result × 100 / (A − B × e^(−C × bodyweight)), the coefficient rounded to 6 decimals as the IPF does.
 package ipfgl
 
-import "math"
+import (
+	"math"
+	"strconv"
+	"strings"
+)
 
 type coeficientes struct {
 	a, b, c float64
@@ -42,4 +46,22 @@ func Puntos(resultadoKg, pesoCorporalKg float64, sexo string, equipado bool, sol
 	}
 	coef := math.Round(100/d*1e6) / 1e6
 	return math.Round(resultadoKg*coef*100) / 100, true
+}
+
+// PesoCategoria is the bodyweight (kg) a weight class stands for: its limit («-83» → 83, «+120» → 120, «−63 kg» → 63).
+// ok is false for an empty or unreadable class.
+func PesoCategoria(categoria string) (float64, bool) {
+	s := strings.NewReplacer("−", "", "–", "", "-", "", "+", "", "kg", "", " ", "").Replace(strings.ToLower(categoria))
+	p, err := strconv.ParseFloat(s, 64)
+	return p, err == nil && p > 0
+}
+
+// PuntosCategoria is the classic powerlifting IPF GL of a total scored with the bodyweight of the athlete's weight
+// class (not the bodyweight they typed in), so every athlete of a class is scored on the same scale.
+func PuntosCategoria(totalKg float64, categoria, sexo string) (float64, bool) {
+	p, ok := PesoCategoria(categoria)
+	if !ok {
+		return 0, false
+	}
+	return Puntos(totalKg, p, sexo, false, false)
 }
