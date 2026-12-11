@@ -2,9 +2,9 @@ package athletes
 
 import (
 	"context"
-	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +14,7 @@ import (
 
 	"github.com/jaivial/grweb/platform/pkg/events"
 	"github.com/jaivial/grweb/platform/pkg/httpx"
+	"github.com/jaivial/grweb/platform/pkg/ipfgl"
 	"github.com/jaivial/grweb/platform/pkg/problem"
 	"github.com/jaivial/grweb/platform/pkg/ratelimit"
 )
@@ -48,7 +49,7 @@ type AtletaComparable struct {
 	BP        float64  `json:"bp"`
 	DL        float64  `json:"dl"`
 	Total     float64  `json:"total"`
-	GL        *float64 `json:"gl,omitempty" doc:"Puntos IPF GL (clásico); sin peso corporal no se calcula"`
+	GL        *float64 `json:"gl,omitempty" doc:"Puntos IPF GL (clásico) con el peso de su categoría; sin categoría válida no se calcula"`
 }
 
 // ListaComparador is GET …/comparador/atletas.
@@ -71,20 +72,44 @@ func (r row) comparable(d time.Time) bool {
 	return r.publico(d) && r.MostrarMarcas && r.MarcaSQ != nil && r.MarcaBP != nil && r.MarcaDL != nil
 }
 
-// glClasico is the IPF GL score (classic powerlifting, 2020 coefficients); nil without body weight.
-func glClasico(total float64, peso *float64, sexo string) *float64 {
-	if peso == nil {
-		return nil
+// glComparador fills the GL of each athlete with ipfgl.PuntosCategoria (bodyweight of the weight class, not the
+// one in the profile). The values live in a Redis hash per competition (field «sexo|categoría|total»): a field
+// depends only on its key, so it never goes stale and is computed only the first time that result shows up.
+func (s *Svc) glComparador(ctx context.Context, cid uuid.UUID, out []AtletaComparable) {
+	campo := func(a AtletaComparable) string {
+		return a.Sexo + "|" + a.Categoria + "|" + strconv.FormatFloat(a.Total, 'f', -1, 64)
 	}
-	a, b, c, min := 1199.72839, 1025.18162, 0.00921, 40.0
-	if sexo == "F" {
-		a, b, c, min = 610.32796, 1045.59282, 0.03048, 35.0
+	var guardados []any
+	clave := s.a.Keys.Of("gl", "comparador", cid.String())
+	if s.a.Redis != nil && len(out) > 0 {
+		campos := make([]string, len(out))
+		for i, a := range out {
+			campos[i] = campo(a)
+		}
+		guardados, _ = s.a.Redis.HMGet(ctx, clave, campos...).Result()
 	}
-	if *peso < min {
-		return nil
+	nuevos := map[string]any{}
+	for i := range out {
+		if i < len(guardados) {
+			if t, ok := guardados[i].(string); ok {
+				if g, err := strconv.ParseFloat(t, 64); err == nil {
+					out[i].GL = &g
+				}
+				continue // "" = stored as «cannot be scored»
+			}
+		}
+		v := ""
+		if g, ok := ipfgl.PuntosCategoria(out[i].Total, out[i].Categoria, out[i].Sexo); ok {
+			out[i].GL, v = &g, strconv.FormatFloat(g, 'f', 2, 64)
+		}
+		nuevos[campo(out[i])] = v
 	}
-	v := math.Round(total*100/(a-b*math.Exp(-c**peso))*100) / 100
-	return &v
+	if s.a.Redis != nil && len(nuevos) > 0 {
+		p := s.a.Redis.TxPipeline()
+		p.HSet(ctx, clave, nuevos)
+		p.Expire(ctx, clave, 30*24*time.Hour)
+		_, _ = p.Exec(ctx) // the cache is an optimisation
+	}
 }
 
 func (r row) comparador(d time.Time) AtletaComparable {
@@ -98,7 +123,7 @@ func (r row) comparador(d time.Time) AtletaComparable {
 	}
 	return AtletaComparable{Slug: r.Slug, Nombre: r.Nombre, Apellidos: r.Apellidos, Iniciales: strings.ToUpper(ini), Club: r.Club, Ciudad: r.Ciudad,
 		Sexo: r.Sexo, Categoria: r.Categoria, Nivel: r.Prueba, FotoURL: r.fotoPublica(d), FocalX: r.FocalX, FocalY: r.FocalY,
-		SQ: *r.MarcaSQ, BP: *r.MarcaBP, DL: *r.MarcaDL, Total: t, GL: glClasico(t, r.PesoCorporal, r.Sexo)}
+		SQ: *r.MarcaSQ, BP: *r.MarcaBP, DL: *r.MarcaDL, Total: t}
 }
 
 // comparables is every comparable athlete of the competition, best first (GL, then total). Cached with the
@@ -117,6 +142,7 @@ func (s *Svc) comparables(ctx context.Context, cid uuid.UUID) ([]AtletaComparabl
 				out = append(out, r.comparador(d))
 			}
 		}
+		s.glComparador(ctx, cid, out)
 		sort.SliceStable(out, func(i, j int) bool {
 			gi, gj := -1.0, -1.0
 			if out[i].GL != nil {
