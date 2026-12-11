@@ -238,7 +238,7 @@ func (s *Svc) procesar(ctx context.Context, p pendiente) {
 	var ok bool
 	var cambiado time.Time
 	if err := s.a.DB.QueryRow(ctx, `SELECT ok, cambiado_at FROM smtp_estado WHERE competition_id = $1`, p.cid).Scan(&ok, &cambiado); err == nil && !ok && time.Since(cambiado) < time.Minute {
-		s.devolver(ctx, p, time.Minute-time.Since(cambiado)+time.Second, pausaEmail+"SMTP caído: reintento automático")
+		s.devolver(ctx, p, time.Minute-time.Since(cambiado)+time.Second, pausaEmail+"proveedor de email caído: reintento automático")
 		return
 	}
 	// Pace per sending account (the competition's emails per minute, 2000 a day), shared with the campaigns.
@@ -280,6 +280,11 @@ func (s *Svc) procesar(ctx context.Context, p pendiente) {
 	p.tecnico = ee.msg
 	if ee.servidor {
 		s.estadoSMTP(ctx, p.cid, cfg, false, ee.msg)
+	}
+	if ee.pausa {
+		// Gmail disconnected/revoked: the message waits without burning attempts until it is reconnected.
+		s.devolver(ctx, p, 15*time.Minute, pausaEmail+ee.msg)
+		return
 	}
 	if ee.permanente {
 		s.fin(ctx, p, "rebotado", ee.msg, func(tx pgx.Tx) error {
