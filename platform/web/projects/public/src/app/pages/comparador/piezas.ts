@@ -123,8 +123,8 @@ export class CompCabecera {
 }
 
 const TV = {
-  es: { sq: 'Sentadilla', bp: 'Banca', dl: 'Muerto', total: 'Total', gl: 'Puntos GL', fuente: 'Mejores marcas declaradas por cada atleta en su perfil · actualizado en tiempo real', mejor: 'mejor' },
-  en: { sq: 'Squat', bp: 'Bench', dl: 'Deadlift', total: 'Total', gl: 'GL points', fuente: 'Best lifts declared by each athlete on their profile · updated live', mejor: 'better' },
+  es: { sq: 'Sentadilla', bp: 'Banca', dl: 'Muerto', total: 'Total', gl: 'Puntos GL', fuente: 'Mejores marcas declaradas por cada atleta en su perfil · puntos GL con el peso de su categoría · actualizado en tiempo real', mejor: 'mejor' },
+  en: { sq: 'Squat', bp: 'Bench', dl: 'Deadlift', total: 'Total', gl: 'GL points', fuente: 'Best lifts declared by each athlete on their profile · GL points with the weight of their class · updated live', mejor: 'better' },
 };
 
 /** Comparador / Tabla VS: VS + Fila marca × 5 (Sentadilla, Banca, Muerto, Total, Puntos GL) + fuente. */
