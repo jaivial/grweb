@@ -104,8 +104,11 @@ app.use(['/_componentes', '/_overlays'], (_req, res, next) => {
 });
 app.get('/robots.txt', (_req, res) => {
   // The calendar of /en-directo is a public file that Google may crawl (otherwise /api/ blocks it and it shows up as
-  // «Blocked by robots.txt»); the longest rule wins, so only that file is allowed under /api/.
-  res.type('text/plain').send(`User-agent: *\nAllow: /\nAllow: /api/competiciones/*/horarios.ics$\nDisallow: /api/\nDisallow: /pantalla/\nDisallow: /_componentes\nDisallow: /_overlays\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+  // «Blocked by robots.txt»); the longest rule wins, so only that file is allowed under /api/. Without the trailing $:
+  // the ?atletas= variants (Mi horario, favoritos) must also be allowed, or they fall under Disallow /api/ again
+  // (146 URLs «Blocked by robots.txt» in Search Console). Calendars are marked noindex at the edge (nginx:
+  // deploy/nginx/grcup-prod.conf.tpl), so Google crawls them but never lists them in the index.
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nAllow: /api/competiciones/*/horarios.ics\nDisallow: /api/\nDisallow: /pantalla/\nDisallow: /_componentes\nDisallow: /_overlays\nSitemap: ${ORIGIN}/sitemap.xml\n`);
 });
 
 app.get('/sitemap.xml', async (_req, res) => {
