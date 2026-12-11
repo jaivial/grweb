@@ -49,7 +49,7 @@ func gmailAcceso(ctx context.Context, refresh string) (string, error) {
 	_ = json.NewDecoder(res.Body).Decode(&r)
 	if r.Access == "" {
 		// invalid_grant: the organiser revoked the access; the BO shows it and asks to connect Gmail again.
-		return "", &errEnvio{servidor: true, msg: "Google OAuth: " + r.Error + " (vuelve a conectar Gmail en Sistema e integraciones)"}
+		return "", &errEnvio{servidor: true, pausa: r.Error == "invalid_grant", msg: "Google OAuth: " + r.Error + " (vuelve a conectar Gmail en Sistema e integraciones)"}
 	}
 	gmailTokens.Lock()
 	gmailTokens.m[refresh] = gmailToken{r.Access, time.Now().Add(time.Duration(r.Expires)*time.Second - 5*time.Minute)}
@@ -82,7 +82,7 @@ func enviarGmail(ctx context.Context, c smtpCfg, to string, r Render, cab map[st
 		_ = json.NewDecoder(res.Body).Decode(&e)
 		msg := "Gmail API " + res.Status + ": " + e.Error.Message
 		// 400 is a bad recipient/message (permanent); 401/403/429/5xx are the account or Google (retry, open circuit).
-		return "", &errEnvio{permanente: res.StatusCode == http.StatusBadRequest, servidor: res.StatusCode != http.StatusBadRequest, msg: msg}
+		return "", &errEnvio{permanente: res.StatusCode == http.StatusBadRequest, servidor: res.StatusCode != http.StatusBadRequest, pausa: res.StatusCode == http.StatusUnauthorized, msg: msg}
 	}
 	return id, nil
 }
