@@ -124,7 +124,7 @@ export class JugadorPista {
 
   protected readonly sinFoto = signal(false);
   protected readonly foto = computed(() => (this.sinFoto() ? '' : this.atleta().fotoUrl || ''));
-  protected readonly tam = computed(() => TAM[this.tamano()] + (this.tamano() === 'l' ? ' max-lg:size-16' : ''));
+  protected readonly tam = computed(() => TAM[this.tamano()] + (this.tamano() === 'l' ? ' max-lg:size-14' : ''));
   protected readonly ini = computed(() => iniciales(this.atleta().nombre));
   protected readonly color = computed(() => (this.rojo() ? 'bg-[color-mix(in_oklab,var(--color-accent)_80%,black)]' : colorAvatar(this.atleta().nombre)));
   protected readonly corto = computed(() => nombreCorto(this.atleta().nombre));
@@ -136,7 +136,7 @@ export class JugadorPista {
 
 /** Las posiciones de la pista (rombo 1-1-2-1 de fútbol sala, el «portero» abajo); solo son visuales. */
 const POSICIONES = [
-  { left: '50%', top: '6%' },
+  { left: '50%', top: '9%' },
   { left: '21%', top: '28%' },
   { left: '79%', top: '28%' },
   { left: '50%', top: '52.5%' },
@@ -163,7 +163,7 @@ const POSICIONES = [
     }
   `,
   template: `
-    <div class="pista relative isolate aspect-[358/500] w-full overflow-hidden rounded-2xl shadow-[0_24px_60px_rgb(0_0_0/0.45)] lg:aspect-[680/760]">
+    <div class="pista relative isolate aspect-[358/468] w-full overflow-hidden rounded-2xl shadow-[0_24px_60px_rgb(0_0_0/0.45)] lg:aspect-[680/760]">
       <!-- Líneas (área, medio campo y círculo central), decorativas -->
       <span class="pointer-events-none absolute inset-3 rounded-[10px] border-[1.5px] border-white/10 lg:inset-[18px] lg:rounded-[14px]" aria-hidden="true"></span>
       <span class="pointer-events-none absolute inset-x-3 top-1/2 h-0 border-t-[1.5px] border-white/10 lg:inset-x-[18px]" aria-hidden="true"></span>
@@ -172,6 +172,7 @@ const POSICIONES = [
       <span class="pointer-events-none absolute top-3 left-1/2 h-[13%] w-[46%] -translate-x-1/2 rounded-b-full border-[1.5px] border-t-0 border-white/10 lg:top-[18px]" aria-hidden="true"></span>
       <span class="pointer-events-none absolute bottom-3 left-1/2 h-[13%] w-[46%] -translate-x-1/2 rounded-t-full border-[1.5px] border-b-0 border-white/10 lg:bottom-[18px]" aria-hidden="true"></span>
 
+      @if (etiqueta()) { <span class="absolute top-[18px] left-[18px] z-10 rounded-pill border border-white/12 bg-bg-deep/55 px-2.5 py-1 text-mono-xs text-white/85 lg:hidden" aria-hidden="true">{{ etiqueta() }}</span> }
       <ul class="absolute inset-0" [attr.aria-label]="t().alineacion">
         @for (p of posiciones(); track p.nombre; let i = $index) {
           <li class="absolute -translate-x-1/2" [style.left]="p.left" [style.top]="p.top">
@@ -198,6 +199,8 @@ export class PistaFutsal {
   readonly rojo = input(false);
   /** A dónde llevan los huecos (el mercado de la sala). */
   readonly mercado = input('/fantasy/mercado');
+  /** Mobile pill inside the court («Alineación · 5/5»). */
+  readonly etiqueta = input('');
   readonly abrir = output<{ atleta: AtletaPista; origen: Event }>();
   private readonly i18n = inject(I18n);
   protected readonly t = this.i18n.dict(T);

@@ -36,7 +36,7 @@ const T = {
       <!-- One wrapper and ONE plain <ng-content>: projecting through an <ng-template> + ngTemplateOutlet broke hydration
            (NG0501) on pages whose content starts with control flow. The layout only changes classes. -->
       <div [class]="centrado() ? 'relative mx-auto flex max-w-[800px] flex-col gap-5 px-5 pt-[120px] pb-18 md:gap-7 md:pt-40 md:pb-30'
-        : juego() ? 'relative mx-auto flex max-w-[1440px] flex-col gap-6 px-4 pt-[104px] pb-8 md:gap-7 md:px-8 md:pt-[120px] md:pb-12 xl:px-16'
+        : juego() ? 'relative mx-auto flex max-w-[1440px] flex-col px-4 pb-8 md:px-8 md:pb-12 xl:px-16 ' + (compacto() ? 'gap-2 pt-[84px] lg:gap-7 lg:pt-[120px]' : 'gap-6 pt-[104px] md:gap-7 md:pt-[120px]')
         : 'relative mx-auto max-w-[1440px] px-5 pb-18 md:px-8 md:pt-[148px] xl:px-[120px] xl:pb-26 ' + (tituloMovilGrande() ? 'pt-[149px]' : 'pt-[92px]')">
         @if (cabecera() && centrado()) {
           <header class="flex flex-col items-center gap-3 text-center">
@@ -99,6 +99,8 @@ export class Page {
   readonly centrado = input(false);
   /** Game pages (Figma 71 /porra): 64 px sides, 120 px top, the content brings its own header; children stack with 28/24 px gaps. */
   readonly juego = input(false);
+  /** Game pages inside a room on phones (Figma 171:72205): 84 px top and 8 px gaps so the screen fits without scroll. */
+  readonly compacto = input(false);
   readonly cabecera = input(true);
   /** false: the header only shows from tablet (the page brings its own mobile title, e.g. /en-directo under the video). */
   readonly cabeceraMovil = input(true);
