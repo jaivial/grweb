@@ -18,8 +18,8 @@ var Perms = []Perm{
 	{"resultados.publicar", "Publicar resultados", "COMPETICIÓN"},
 	{"entradas.gestionar", "Sesiones, reservas, anular", "PÚBLICO"},
 	{"checkin.escanear", "Escáner de puerta", "PÚBLICO"},
-	{"sorteo.gestionar", "Precio, boletos, reembolsos", "PÚBLICO"},
-	{"sorteo.sortear", "Realizar el sorteo", "PÚBLICO"},
+	{"sorteo.gestionar", "Participantes, rifa y configuración", "PÚBLICO"},
+	{"sorteo.sortear", "Realizar el sorteo presencial", "PÚBLICO"},
 	{"contactos.ver", "Ver contactos", "PÚBLICO"},
 	{"contactos.exportar", "Exportar / RGPD", "PÚBLICO"},
 	{"campanas.enviar", "Enviar campañas (email y WhatsApp)", "PÚBLICO"},
@@ -81,11 +81,13 @@ type RoleDef struct {
 }
 
 // DefaultRoles follows the Figma matrix: Admin all; Comunicación web + contactos.ver + campañas;
-// Staff atletas, horarios, directo, entradas (+checkin heredado), contactos.ver; Taquilla checkin; Juez/Mesa directo.
+// Staff atletas, horarios, directo, entradas (+checkin heredado), contactos.ver; Taquilla checkin; Juez/Mesa directo;
+// Sorteo manages participants/raffle and runs the draw.
 var DefaultRoles = []RoleDef{
 	{Slug: "admin", Name: "Admin", Perms: AllKeys(), Locked: true},
 	{Slug: "comunicacion", Name: "Comunicación", Perms: []string{"web.editar", "web.publicar", "contactos.ver", "campanas.enviar"}},
 	{Slug: "staff", Name: "Staff", Perms: []string{"atletas.editar", "horarios.publicar", "directo.operar", "entradas.gestionar", "contactos.ver"}},
 	{Slug: "taquilla", Name: "Taquilla", Perms: []string{"checkin.escanear"}},
 	{Slug: "juez-mesa", Name: "Juez / Mesa", Perms: []string{"directo.operar"}},
+	{Slug: "sorteo", Name: "Sorteo", Perms: []string{"sorteo.gestionar", "sorteo.sortear"}},
 }

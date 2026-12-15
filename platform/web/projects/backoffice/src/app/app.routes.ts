@@ -103,9 +103,11 @@ const compGuard: CanActivateChildFn = async (child) => {
     toasts.info(`${item?.moduloLabel ?? item?.label} está desactivado en esta edición`, 'Se reactiva en Evento y módulos › Módulos.');
     return router.createUrlTree(['/', c.slug, 'inicio']);
   }
+  const requierePermiso = !!(item?.perm || item?.perms?.length);
+  const tienePermiso = (!!item?.perm && auth.can(c.id, item.perm)) || !!item?.perms?.some((p) => auth.can(c.id, p));
   // a role that requires 2FA grants nothing until it is on: send to Inicio, where the shell explains it and offers to turn it on
-  if (item?.perm && auth.user()?.competiciones.find((m) => m.competitionId === c.id)?.exige2fa) return router.createUrlTree(['/', c.slug, 'inicio']);
-  if (item?.perm && !item.lectura && !auth.can(c.id, item.perm)) return router.createUrlTree(['/403'], { queryParams: { seccion: item.path } });
+  if (requierePermiso && auth.user()?.competiciones.find((m) => m.competitionId === c.id)?.exige2fa) return router.createUrlTree(['/', c.slug, 'inicio']);
+  if (requierePermiso && !item?.lectura && !tienePermiso) return router.createUrlTree(['/403'], { queryParams: { seccion: item?.path } });
   return true;
 };
 
