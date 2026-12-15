@@ -100,6 +100,13 @@ export class Auth {
     return u.competiciones.find((c) => c.competitionId === cid)?.rol.nombre ?? (u.root ? 'Root' : '');
   }
 
+  /** Role slug «sorteo» in this competition: its only backoffice page is Sorteo (Root and other roles are unaffected). */
+  esRolSorteo(cid: string | undefined): boolean {
+    const u = this.user();
+    if (!u || !cid || u.root) return false;
+    return u.competiciones.find((c) => c.competitionId === cid)?.rol.slug === 'sorteo';
+  }
+
   private apply(s: Sesion): void {
     this.token.set(s.accessToken);
     this.user.set(s.usuario);

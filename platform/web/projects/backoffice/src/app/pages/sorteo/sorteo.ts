@@ -62,22 +62,24 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
           }
         </bo-page-header>
       }
-      @if (bloqueo(); as motivo) {
-        <section id="checklist-legal" class="scroll-mt-24 rounded-lg border border-warning/40 bg-bg-card p-5">
-          <h2 class="flex items-center gap-2 text-ui-h5"><gr-icon name="circle-alert" [size]="18" class="text-warning" />Checklist legal del sorteo</h2>
-          <p class="mt-1 text-body-s text-text-tertiary">{{ motivo }}. El módulo «Sorteo» no se puede activar en Evento y módulos hasta confirmar estos puntos.</p>
-          <div class="mt-3 flex flex-col gap-1">
-            @for (p of pasosLegales; track $index) { <bo-checkbox [label]="p" [value]="!!marcados()[$index]" [disabled]="!puedeEvento()" (valueChange)="marcar($index, $event === true)" /> }
-          </div>
-          <div class="mt-4 flex flex-wrap items-center gap-3">
-            <button grButton variant="primary" icon="check" [loading]="desbloqueando()" [disabled]="!puedeEvento() || !checklistOk()" (click)="desbloquear()">Confirmar y desbloquear el sorteo</button>
-            @if (!puedeEvento()) { <span class="text-body-xs text-text-tertiary">Hace falta el permiso «evento.editar».</span> }
-          </div>
-        </section>
+      @if (!soloSorteo()) {
+        @if (bloqueo(); as motivo) {
+          <section id="checklist-legal" class="scroll-mt-24 rounded-lg border border-warning/40 bg-bg-card p-5">
+            <h2 class="flex items-center gap-2 text-ui-h5"><gr-icon name="circle-alert" [size]="18" class="text-warning" />Checklist legal del sorteo</h2>
+            <p class="mt-1 text-body-s text-text-tertiary">{{ motivo }}. El módulo «Sorteo» no se puede activar en Evento y módulos hasta confirmar estos puntos.</p>
+            <div class="mt-3 flex flex-col gap-1">
+              @for (p of pasosLegales; track $index) { <bo-checkbox [label]="p" [value]="!!marcados()[$index]" [disabled]="!puedeEvento()" (valueChange)="marcar($index, $event === true)" /> }
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-3">
+              <button grButton variant="primary" icon="check" [loading]="desbloqueando()" [disabled]="!puedeEvento() || !checklistOk()" (click)="desbloquear()">Confirmar y desbloquear el sorteo</button>
+              @if (!puedeEvento()) { <span class="text-body-xs text-text-tertiary">Hace falta el permiso «evento.editar».</span> }
+            </div>
+          </section>
+        }
       }
       <bo-tabs-movil label="Sorteo">
       <nav class="flex gap-1 overflow-x-auto border-b border-line-subtle [scrollbar-width:none]" aria-label="Sorteo">
-        @for (t of tabs; track t.v) {
+        @for (t of tabs(); track t.v) {
           @let on = editando() ? t.v === 'config' : tab() === t.v;
           <button type="button" class="relative flex h-11 shrink-0 items-center gap-2 px-3 text-label-s transition-colors focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)] motion-reduce:transition-none"
             [class]="on ? 'text-text-primary' : 'text-text-tertiary hover:text-text-primary'" [attr.aria-current]="on ? 'page' : null" (click)="ir(t.v)">
@@ -262,15 +264,18 @@ export class SorteoPage {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   protected readonly comps = inject(Competitions);
+  private readonly cid = computed(() => this.comps.current()?.id ?? '');
+  protected readonly soloSorteo = computed(() => this.auth.esRolSorteo(this.cid()));
   protected readonly eurosCorto = eurosCorto;
   protected readonly euros = euros;
   protected readonly fechaHora = fechaHora;
   protected readonly fechaLarga = fechaSorteo;
   protected readonly aLocal = aLocal;
-  protected readonly tabs: { v: Tab; l: string }[] = [{ v: 'participantes', l: 'Participantes' }, { v: 'sortear', l: 'Sortear' }, { v: 'items', l: 'Items' }, { v: 'config', l: 'Configuración' }, { v: 'ganadores', l: 'Ganadores' }, { v: 'historial', l: 'Historial' }, { v: 'premios', l: 'Premios de juegos' }];
+  private readonly todosLosTabs: { v: Tab; l: string }[] = [{ v: 'participantes', l: 'Participantes' }, { v: 'sortear', l: 'Sortear' }, { v: 'items', l: 'Items' }, { v: 'config', l: 'Configuración' }, { v: 'ganadores', l: 'Ganadores' }, { v: 'historial', l: 'Historial' }, { v: 'premios', l: 'Premios de juegos' }];
+  protected readonly tabs = computed(() => (this.soloSorteo() ? this.todosLosTabs.filter((t) => t.v === 'participantes' || t.v === 'sortear') : this.todosLosTabs));
   protected readonly items = signal<RifaItem[] | null | undefined>(undefined);
   protected readonly cfg = signal<RifaConfig | null>(null);
-  protected readonly tab = signal<Tab>(((t) => (this.tabs.some((x) => x.v === t) ? t : 'participantes') as Tab)(this.route.snapshot.queryParamMap.get('tab')));
+  protected readonly tab = signal<Tab>(this.tabInicial());
   /** Item being edited (`{ id: '' }` = new). */
   protected readonly editando = signal<{ id: string } | null>(null);
   protected readonly guardando = signal(false);
@@ -283,7 +288,6 @@ export class SorteoPage {
   protected readonly gItem = signal<RifaItem | null>(null);
   protected form: RifaItemIn = vacio();
   protected gf = { boleto: '', nombre: '', nota: '' };
-  private readonly cid = computed(() => this.comps.current()?.id ?? '');
   protected readonly puede = computed(() => this.auth.can(this.cid(), 'sorteo.gestionar'));
   protected readonly crumbs = computed(() => [
     this.comps.current()?.nombreCorto || '',
@@ -340,17 +344,30 @@ export class SorteoPage {
     }
   }
 
+  private tabInicial(): Tab {
+    const raw = this.route.snapshot.queryParamMap.get('tab');
+    if (this.soloSorteo()) return raw === 'sortear' ? 'sortear' : 'participantes';
+    return this.todosLosTabs.some((x) => x.v === raw) ? (raw as Tab) : 'participantes';
+  }
+
   constructor() {
+    if (this.soloSorteo()) {
+      const raw = this.route.snapshot.queryParamMap.get('tab');
+      if (raw && raw !== 'participantes' && raw !== 'sortear') void this.router.navigate([], { queryParams: { tab: 'participantes' }, replaceUrl: true });
+    }
     effect(() => {
-      if (!this.cid()) return;
+      const cid = this.cid();
+      if (!cid) return;
+      const soloSorteo = this.soloSorteo();
       untracked(() => {
+        if (soloSorteo) return; // this role only has Participantes and Sortear (no Rifa/items/config APIs)
         void this.cargar();
         void this.cargarBloqueo();
         if (this.tab() === 'historial') void this.cargarHistorial();
       });
     });
     const sub = inject(Realtime).events.subscribe((e) => {
-      if (!e.tipo.startsWith('rifa.') || this.guardando()) return;
+      if (!e.tipo.startsWith('rifa.') || this.guardando() || this.soloSorteo()) return;
       clearTimeout(this.t);
       this.t = setTimeout(() => void this.cargar(e.tipo === 'rifa.config_actualizada'), 600);
     });
@@ -370,6 +387,7 @@ export class SorteoPage {
     }
   }
   protected ir(t: Tab): void {
+    if (this.soloSorteo() && t !== 'participantes' && t !== 'sortear') t = 'participantes';
     this.editando.set(null);
     this.gItem.set(null);
     this.errFecha.set(null);
