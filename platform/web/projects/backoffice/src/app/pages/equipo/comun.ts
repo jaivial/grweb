@@ -90,8 +90,8 @@ export const PERMISOS: { g: string; items: { k: string; d: string }[] }[] = [
     items: [
       { k: 'entradas.gestionar', d: 'Sesiones, reservas, anular' },
       { k: 'checkin.escanear', d: 'Escáner de puerta' },
-      { k: 'sorteo.gestionar', d: 'Precio, boletos, reembolsos' },
-      { k: 'sorteo.sortear', d: 'Realizar el sorteo' },
+      { k: 'sorteo.gestionar', d: 'Participantes, rifa y configuración' },
+      { k: 'sorteo.sortear', d: 'Realizar el sorteo presencial' },
       { k: 'contactos.ver', d: 'Ver contactos' },
       { k: 'contactos.exportar', d: 'Exportar / RGPD' },
       { k: 'campanas.enviar', d: 'Enviar campañas (email y WhatsApp)' },

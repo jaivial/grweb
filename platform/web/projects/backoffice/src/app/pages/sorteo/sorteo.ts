@@ -13,8 +13,10 @@ import { BoPageHeader, BoToggle, Confirm, Media, errText, BoTabsMovil } from '..
 import { BoCheckbox } from '../../shared/kit/controls';
 import { PremiosPage } from '../social/premios/premios';
 import { RifaApi, euros, eurosCorto, type RifaConfig, type RifaHistorial, type RifaItem, type RifaItemIn } from './api';
+import { SorteoParticipantes } from './participantes';
+import { SorteoSortear } from './sortear';
 
-type Tab = 'items' | 'config' | 'ganadores' | 'historial' | 'premios';
+type Tab = 'participantes' | 'sortear' | 'items' | 'config' | 'ganadores' | 'historial' | 'premios';
 /** «20/12/2026 21:00» (es-ES, 24 h) ⇄ ISO; native datetime-local follows the browser locale (12 h in en-US). */
 const aLocal = (iso?: string | null) => {
   if (!iso) return '';
@@ -38,7 +40,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
  *  create/edit an object with its BunnyCDN photo and (optionally) the winning ticket of each object. */
 @Component({
   selector: 'bo-sorteo',
-  imports: [PremiosPage, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSkeleton],
+  imports: [PremiosPage, SorteoParticipantes, SorteoSortear, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `.cdk-drag-preview{box-shadow:0 12px 32px rgb(0 0 0/.5)}.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:transform .2s ease}@media (prefers-reduced-motion:reduce){.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:none}}`,
   template: `
@@ -50,7 +52,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
           @if (e.id && puede()) { <ng-container actions><button grButton variant="secondary" (click)="borrar()">Eliminar item</button></ng-container> }
         </bo-page-header>
       } @else {
-        <bo-page-header [title]="tab() === 'ganadores' ? 'Rifa · ganadores' : tab() === 'historial' ? 'Rifa · historial' : tab() === 'premios' ? 'Sorteo · premios de juegos' : 'Rifa · items'" [crumbs]="crumbs()"
+        <bo-page-header [title]="tab() === 'participantes' ? 'Sorteo · participantes' : tab() === 'sortear' ? 'Sorteo · sortear' : tab() === 'ganadores' ? 'Rifa · ganadores' : tab() === 'historial' ? 'Rifa · historial' : tab() === 'premios' ? 'Sorteo · premios de juegos' : 'Rifa · items'" [crumbs]="crumbs()"
           [badge]="tab() !== 'items' || !c ? '' : c.visible ? 'Publicada' : 'Oculta'" [badgeTone]="c?.visible ? 'warning' : 'neutral'" [subtitle]="tab() === 'premios' ? '' : subtitulo()">
           @if (tab() === 'items') {
             <ng-container actions>
@@ -73,8 +75,8 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
           </div>
         </section>
       }
-      <bo-tabs-movil label="Rifa">
-      <nav class="flex gap-1 overflow-x-auto border-b border-line-subtle [scrollbar-width:none]" aria-label="Rifa">
+      <bo-tabs-movil label="Sorteo">
+      <nav class="flex gap-1 overflow-x-auto border-b border-line-subtle [scrollbar-width:none]" aria-label="Sorteo">
         @for (t of tabs; track t.v) {
           @let on = editando() ? t.v === 'config' : tab() === t.v;
           <button type="button" class="relative flex h-11 shrink-0 items-center gap-2 px-3 text-label-s transition-colors focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)] motion-reduce:transition-none"
@@ -86,7 +88,9 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
       </nav>
       </bo-tabs-movil>
 
-      @if (tab() === 'premios' && !editando()) { <bo-premios [embebido]="true" /> }
+      @if (tab() === 'participantes' && !editando()) { <bo-sorteo-participantes [cid]="cid()" [puede]="puede()" /> }
+      @else if (tab() === 'sortear' && !editando()) { <bo-sorteo-sortear [cid]="cid()" (irParticipantes)="ir('participantes')" /> }
+      @else if (tab() === 'premios' && !editando()) { <bo-premios [embebido]="true" /> }
       @else if (its === null) { <gr-empty icon="wifi-off" title="No hemos podido cargar la rifa"><button grButton (click)="cargar()">Reintentar</button></gr-empty> }
       @else if (its === undefined || !c) { <gr-skeleton class="h-96 rounded-lg" /> }
       @else if (editando()) { <ng-container *ngTemplateOutlet="editor" /> }
@@ -263,10 +267,10 @@ export class SorteoPage {
   protected readonly fechaHora = fechaHora;
   protected readonly fechaLarga = fechaSorteo;
   protected readonly aLocal = aLocal;
-  protected readonly tabs: { v: Tab; l: string }[] = [{ v: 'items', l: 'Items' }, { v: 'config', l: 'Configuración' }, { v: 'ganadores', l: 'Ganadores' }, { v: 'historial', l: 'Historial' }, { v: 'premios', l: 'Premios de juegos' }];
+  protected readonly tabs: { v: Tab; l: string }[] = [{ v: 'participantes', l: 'Participantes' }, { v: 'sortear', l: 'Sortear' }, { v: 'items', l: 'Items' }, { v: 'config', l: 'Configuración' }, { v: 'ganadores', l: 'Ganadores' }, { v: 'historial', l: 'Historial' }, { v: 'premios', l: 'Premios de juegos' }];
   protected readonly items = signal<RifaItem[] | null | undefined>(undefined);
   protected readonly cfg = signal<RifaConfig | null>(null);
-  protected readonly tab = signal<Tab>(((t) => (this.tabs.some((x) => x.v === t) ? t : 'items') as Tab)(this.route.snapshot.queryParamMap.get('tab')));
+  protected readonly tab = signal<Tab>(((t) => (this.tabs.some((x) => x.v === t) ? t : 'participantes') as Tab)(this.route.snapshot.queryParamMap.get('tab')));
   /** Item being edited (`{ id: '' }` = new). */
   protected readonly editando = signal<{ id: string } | null>(null);
   protected readonly guardando = signal(false);
@@ -281,8 +285,14 @@ export class SorteoPage {
   protected gf = { boleto: '', nombre: '', nota: '' };
   private readonly cid = computed(() => this.comps.current()?.id ?? '');
   protected readonly puede = computed(() => this.auth.can(this.cid(), 'sorteo.gestionar'));
-  protected readonly crumbs = computed(() => [this.comps.current()?.nombreCorto || '', 'Público', 'Rifa']);
+  protected readonly crumbs = computed(() => [
+    this.comps.current()?.nombreCorto || '',
+    'Público',
+    !this.editando() && (this.tab() === 'participantes' || this.tab() === 'sortear') ? 'Sorteo' : 'Rifa',
+  ]);
   protected readonly subtitulo = computed(() => {
+    if (this.tab() === 'participantes') return 'Alta manual de participantes con papeleta en efectivo. Los nombres se guardan al instante y se sincronizan entre dispositivos.';
+    if (this.tab() === 'sortear') return 'Realiza el sorteo presencial: el ganador se elige en el servidor con aleatoriedad uniforme entre todos los participantes.';
     const its = this.items(), c = this.cfg();
     if (!its || !c) return '';
     if (this.tab() === 'ganadores') return 'Opcional · el sorteo es presencial: aquí solo se registra qué boleto ganó cada item para publicarlo en /sorteo.';

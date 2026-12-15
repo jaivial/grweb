@@ -71,12 +71,13 @@ export class ErrorPage {
   protected readonly e = computed((): { icon: GrIconName; title: string; text: string } => {
     const it = this.item();
     const rol = this.auth.rolEn(this.comps.current()?.id) || 'actual';
+    const permiso = it?.perm ?? it?.perms?.join(' ni ') ?? 'este permiso';
     switch (this.code()) {
       case 403:
         if (this.motivo() === 'sin-competicion')
           return { icon: 'shield-alert', title: 'No tienes acceso a ninguna competición', text: 'Tu cuenta todavía no pertenece al equipo de ninguna competición. Pídeselo a un Admin de la competición.' };
         return it
-          ? { icon: 'shield-alert', title: `No tienes acceso a ${it.label}`, text: `Tu rol (${rol}) no incluye ${it.perm}. Pídeselo a un Admin de la competición.` }
+          ? { icon: 'shield-alert', title: `No tienes acceso a ${it.label}`, text: `Tu rol (${rol}) no incluye ${permiso}. Pídeselo a un Admin de la competición.` }
           : { icon: 'shield-alert', title: 'No tienes acceso a esta sección', text: `Tu rol (${rol}) no incluye este permiso. Pídeselo a un Admin de la competición.` };
       case 500:
         return { icon: 'triangle-alert', title: 'Algo ha fallado en el servidor (500)', text: `Lo hemos registrado${this.ref() ? ' con la incidencia #' + this.ref().slice(0, 8) : ''}. Tus datos no se han perdido.` };
@@ -87,7 +88,7 @@ export class ErrorPage {
   protected readonly solicitar = computed(
     () =>
       'mailto:admin@grstrength.com?subject=' +
-      encodeURIComponent(this.item() ? `Acceso a ${this.item()!.label} (${this.item()!.perm ?? ''})` : this.motivo() === 'sin-competicion' ? 'Acceso al backoffice (sin competición)' : 'Acceso a una sección'),
+      encodeURIComponent(this.item() ? `Acceso a ${this.item()!.label} (${this.item()!.perm ?? this.item()!.perms?.join(' / ') ?? ''})` : this.motivo() === 'sin-competicion' ? 'Acceso al backoffice (sin competición)' : 'Acceso a una sección'),
   );
   protected retry(): void {
     history.length > 1 ? history.back() : location.reload();

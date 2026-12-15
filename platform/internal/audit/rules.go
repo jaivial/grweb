@@ -88,6 +88,9 @@ var notifRules = map[string]notifRule{
 	"sorteo.confirmado": func(e events.Event, d map[string]any) (string, string, string, string, string, bool) {
 		return "Ganador del sorteo: boleto " + str(d["numero"]), "Publicado en /sorteo", "/sorteo", "ok", "sorteo.gestionar", true
 	},
+	"sorteo.realizado": func(e events.Event, d map[string]any) (string, string, string, string, string, bool) {
+		return "Ganador del sorteo: " + str(d["participanteNombre"]), fmt.Sprintf("Elegido entre %v participantes", d["total"]), "/sorteo?tab=sortear", "ok", "sorteo.sortear", true
+	},
 	"identity.invitacion_creada": func(e events.Event, d map[string]any) (string, string, string, string, string, bool) {
 		return "Invitación enviada", str(d["email"]), "/equipo", "info", "equipo.gestionar", true
 	},
@@ -364,6 +367,16 @@ func resumen(e events.Event) string {
 		return "confirmó el boleto ganador " + str(d["numero"])
 	case "sorteo.repetido":
 		return "repitió el sorteo (" + str(d["motivo"]) + ")"
+	case "sorteo.participantes_actualizados":
+		switch str(d["accion"]) {
+		case "alta":
+			return "añadió un participante al sorteo"
+		case "baja":
+			return "borró un participante del sorteo"
+		}
+		return "actualizó los participantes del sorteo"
+	case "sorteo.realizado":
+		return "realizó el sorteo: ganó «" + str(d["participanteNombre"]) + "»"
 	case "athletes.plaza_ofrecida":
 		return "ofreció una plaza libre a un atleta de la reserva (enlace de pago)"
 	case "athletes.inscripcion_pagada":

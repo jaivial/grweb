@@ -5,6 +5,8 @@ export interface NavItem {
   path: string; // segment under /:comp/
   icon: GrIconName;
   perm?: string; // permission required (Root always sees everything)
+  /** Any of these permissions grants access (used when a section serves more than one role). */
+  perms?: string[];
   mobileTab?: boolean;
   /** Live badge of the section (athlete requests waiting for a review). */
   contador?: 'solicitudes' | 'clubs' | 'voluntarios';
@@ -70,7 +72,7 @@ export const NAV: NavGroup[] = [
     label: 'Público',
     items: [
       { label: 'Entradas y aforo', path: 'entradas', icon: 'ticket', perm: 'entradas.gestionar', mobileTab: true },
-      { label: 'Sorteo', path: 'sorteo', icon: 'gift', perm: 'sorteo.gestionar' },
+      { label: 'Sorteo', path: 'sorteo', icon: 'gift', perms: ['sorteo.gestionar', 'sorteo.sortear'] },
       { label: 'Contactos', path: 'contactos', icon: 'users', perm: 'contactos.ver', oculto: true }, // tab of Emails y avisos
       { label: 'Campañas', path: 'campanas', icon: 'send', perm: 'campanas.enviar', oculto: true }, // tab of Emails y avisos
       // Figma F1: «Formularios» right after «Campañas»
