@@ -6,7 +6,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { GrButton, GrIcon, type GrIconName } from '@grcup/ui';
-import { GrAvatarAtleta, GrSelector, type OpcionSelector } from '../porra/componentes';
+import { AvisoJuegos, GrAvatarAtleta, type OpcionSelector } from '../porra/componentes';
 import {
   type AtletaAlineado, type AtletaDetalle, type AtletaMercado, type ConceptoNota, type EstadoSala, type EventoNota, type Mov, type MovimientoFeed, type Nota,
   type TramoNota, deltaNota, diaCorto, nota1, nota2, pctClausula, tramoNota,
@@ -29,6 +29,9 @@ const T = {
     mercado: 'Mercado',
     clasificacion: 'Clasificación',
     cambiarSala: 'Cambiar de sala',
+    cortos: { resumen: 'Sala', equipo: 'Equipo', mercado: 'Mercado', clasificacion: 'Ranking' } as Record<string, string>,
+    salasC: 'Salas',
+    info: 'Juego sin dinero real: información',
     volver: 'Volver a GRS Fantasy',
     sinSala: 'Aún no estás en ninguna sala hoy',
     sinSalaTxt: 'El mercado, tu alineación y la clasificación van por sala. Solicita unirte a una o crea la tuya: necesitas al menos 2 jugadores para empezar.',
@@ -125,6 +128,9 @@ const T = {
     mercado: 'Market',
     clasificacion: 'Leaderboard',
     cambiarSala: 'Change league',
+    cortos: { resumen: 'League', equipo: 'Team', mercado: 'Market', clasificacion: 'Ranking' } as Record<string, string>,
+    salasC: 'Leagues',
+    info: 'No real money game: information',
     volver: 'Back to GRS Fantasy',
     sinSala: "You aren't in any league today yet",
     sinSalaTxt: 'The market, your line-up and the leaderboard are per league. Ask to join one or create your own: you need at least 2 players to start.',
@@ -347,20 +353,42 @@ export class FantasyCabecera {
  */
 @Component({
   selector: 'gr-barra-sala',
-  imports: [GrIcon, GrSelector, LocPipe],
+  imports: [GrIcon, AvisoJuegos, LocPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex flex-col gap-3 rounded-lg border border-line-subtle bg-bg-surface p-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4' },
+  host: { class: 'flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4 lg:rounded-lg lg:border lg:border-line-subtle lg:bg-bg-surface lg:p-3' },
   template: `
-    <p class="flex min-w-0 flex-wrap items-center gap-3">
+    <!-- Móvil (Figma 171:72205, rediseño sin scroll): sala en una fila + info, y las 4 pestañas fijas debajo -->
+    <div class="flex gap-2 lg:hidden">
+      <a [href]="'/fantasy/salas' | loc" class="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-md border border-line-subtle bg-bg-surface px-2.5" [attr.aria-label]="t().cambiarSala + ': ' + nombre()">
+        <span class="flex size-7 shrink-0 items-center justify-center rounded-sm border border-accent/45 bg-accent/18 text-accent-text"><gr-icon name="users" [size]="14" /></span>
+        <span class="min-w-0 truncate text-label-m text-text-primary">{{ nombre() }}</span>
+        <span class="inline-flex h-6 shrink-0 items-center rounded-pill border px-2 text-[11px] font-semibold" [class]="badge().clase">{{ badge().txt }}</span>
+        @if (plazas()) { <span class="shrink-0 text-mono-s text-text-tertiary tabular-nums">{{ miembros() }}/{{ plazas() }}</span> }
+        <span class="ml-auto flex shrink-0 items-center gap-0.5 text-label-s text-text-tertiary">{{ t().salasC }}<gr-icon name="chevron-down" [size]="14" /></span>
+      </a>
+      <button type="button" popovertarget="aviso-juegos-pop" class="flex size-11 shrink-0 items-center justify-center rounded-md border border-line-subtle bg-bg-surface font-mono text-[16px] font-bold text-text-secondary" [attr.aria-label]="t().info">i</button>
+      <div id="aviso-juegos-pop" popover class="m-auto max-w-[320px] rounded-md border border-line-strong bg-bg-raised p-4 text-text-primary"><gr-aviso-juegos /></div>
+    </div>
+    <nav class="grid grid-cols-4 gap-0.5 rounded-md border border-line-subtle bg-bg-surface p-1 lg:hidden" [attr.aria-label]="t().sala">
+      @for (o of opciones(); track o.v) {
+        <a [href]="o.href" class="relative flex h-9 items-center justify-center rounded-sm border text-[13px] whitespace-nowrap"
+          [class]="o.v === activa() ? 'border-line-strong bg-bg-raised font-semibold text-text-primary' : 'border-transparent font-medium text-text-tertiary'"
+          [attr.aria-current]="o.v === activa() ? 'page' : null">{{ t().cortos[o.v] }}
+          @if (o.v === activa()) { <span class="absolute bottom-0.5 left-1/2 h-0.5 w-7 -translate-x-1/2 rounded-pill bg-accent" aria-hidden="true"></span> }
+        </a>
+      }
+    </nav>
+
+    <!-- Escritorio -->
+    <p class="hidden min-w-0 flex-wrap items-center gap-3 lg:flex">
       <gr-icon name="users" [size]="20" class="shrink-0 text-text-secondary" />
-      <span class="flex min-w-0 basis-full flex-col gap-0.5 max-lg:order-first lg:basis-auto">
+      <span class="flex min-w-0 flex-col gap-0.5">
         <span class="text-meta text-text-tertiary">{{ t().sala }}</span>
         <span class="text-label-s break-words text-text-primary lg:truncate">{{ nombre() }}</span>
       </span>
       <span class="inline-flex h-7 shrink-0 items-center rounded-pill border px-3 text-label-s" [class]="badge().clase">{{ badge().txt }}</span>
       @if (plazas()) { <span class="shrink-0 text-mono-s text-text-secondary tabular-nums">{{ miembros() }}/{{ plazas() }}</span> }
     </p>
-    <gr-selector class="lg:hidden" [etiqueta]="t().sala" [opciones]="opciones()" [valor]="activa()" />
     <nav class="hidden gap-1 rounded-pill border border-line-subtle bg-bg-surface p-1 lg:flex" [attr.aria-label]="t().sala">
       @for (o of opciones(); track o.v) {
         <a [href]="o.href" class="flex h-10 w-[120px] items-center justify-center rounded-pill text-label-s whitespace-nowrap transition-colors"
@@ -368,11 +396,11 @@ export class FantasyCabecera {
           [attr.aria-current]="o.v === activa() ? 'page' : null">{{ o.l }}</a>
       }
     </nav>
-    <div class="flex shrink-0 flex-wrap items-center gap-2 self-start lg:self-auto">
-      <a [href]="'/fantasy/salas' | loc" class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-pill lg:min-h-[30px] px-3 text-label-s text-text-secondary hover:text-text-primary">
+    <div class="hidden shrink-0 flex-wrap items-center gap-2 lg:flex">
+      <a [href]="'/fantasy/salas' | loc" class="inline-flex min-h-[30px] shrink-0 items-center gap-2 rounded-pill px-3 text-label-s text-text-secondary hover:text-text-primary">
         <gr-icon name="arrow-left" [size]="16" />{{ t().volver }}
       </a>
-      <a [href]="'/fantasy/salas' | loc" class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-pill lg:min-h-[30px] border border-line-strong px-3 text-label-s text-text-secondary hover:text-text-primary">
+      <a [href]="'/fantasy/salas' | loc" class="inline-flex min-h-[30px] shrink-0 items-center gap-2 rounded-pill border border-line-strong px-3 text-label-s text-text-secondary hover:text-text-primary">
         {{ t().cambiarSala }}<gr-icon name="chevron-down" [size]="16" />
       </a>
     </div>

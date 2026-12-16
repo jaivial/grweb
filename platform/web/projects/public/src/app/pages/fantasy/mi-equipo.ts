@@ -95,10 +95,14 @@ const T = {
   imports: [RouterLink, Page, GrButton, GrIcon, GrSkeleton, AvisoConexion, BarraSala, FantasyCabecera, GrAviso, HojaJugador, JuegosNav, PistaFutsal, SinSala],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <gr-page [title]="t().titulo" [juego]="true">
-      <gr-fantasy-cabecera [titulo]="t().titulo" [migas]="[t().miga]"
-        [descripcion]="t().desc" />
-      <gr-juegos-nav juego="fantasy" activa="equipo" [pestanas]="!store.cargando() && !(store.cargandoEquipo() && !equipo()) && !sala()" />
+    <gr-page [title]="t().titulo" [juego]="true" [compacto]="!!sala()">
+      <!-- Figma 171:72205: en móvil con sala, cabecera solo para SEO y el aviso legal va en el botón (i) de la barra -->
+      <div [class]="sala() ? 'max-lg:sr-only lg:contents' : 'contents'">
+        <gr-fantasy-cabecera [titulo]="t().titulo" [migas]="[t().miga]" [descripcion]="t().desc" />
+      </div>
+      <div [class]="sala() ? 'hidden lg:contents' : 'contents'">
+        <gr-juegos-nav juego="fantasy" activa="equipo" [pestanas]="!store.cargando() && !(store.cargandoEquipo() && !equipo()) && !sala()" />
+      </div>
 
       @if (sala(); as s) {
         <gr-barra-sala [salaId]="s.id" [nombre]="s.nombre" [estado]="s.estado" [miembros]="s.miembros ?? store.clas()?.filas.length ?? 0" [plazas]="s.plazas ?? 0" activa="equipo" />
@@ -127,31 +131,20 @@ const T = {
         <gr-sin-sala />
       } @else {
         <div class="grid gap-5 lg:grid-cols-[minmax(0,680px)_minmax(0,1fr)] lg:items-start lg:gap-8">
-          <!-- Móvil: marcador compacto (nota media y saldo); el resto, en «ver más» -->
-          <section class="rounded-lg border border-line-subtle bg-bg-card lg:hidden" [attr.aria-label]="t().tuJornadaAria">
-            <div class="flex items-center gap-2 py-3 pr-2 pl-4">
-              <p class="min-w-0 flex-1"><span class="block text-meta text-text-tertiary">{{ t().notaMedia }}</span><span class="block font-mono text-[20px] leading-tight font-bold tabular-nums" [class]="kpis()[0].color">{{ kpis()[0].valor }}</span></p>
-              <p class="min-w-0 flex-1"><span class="block text-meta text-text-tertiary">{{ t().saldo }}</span><span class="block truncate font-mono text-[20px] leading-tight font-bold text-info tabular-nums">{{ kpis()[2].valor }}</span></p>
-              <button type="button" class="flex size-11 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-bg-raised text-text-secondary" [attr.aria-expanded]="verMas()" aria-controls="mas-kpis"
-                [attr.aria-label]="verMas() ? t().verMenos : t().verMas" (click)="verMas.set(!verMas())">
-                <gr-icon name="chevron-down" [size]="18" class="transition-transform motion-reduce:transition-none" [class.rotate-180]="verMas()" />
-              </button>
-            </div>
-            @if (verMas()) {
-              <dl id="mas-kpis" class="grid grid-cols-2 gap-3 border-t border-line-subtle px-4 py-3">
-                <div><dt class="text-meta text-text-tertiary">{{ t().tuPuesto }}</dt><dd class="font-mono text-[18px] font-bold text-accent-text">{{ kpis()[1].valor }}</dd><dd class="text-body-s text-text-tertiary">{{ kpis()[1].nota }}</dd></div>
-                <div><dt class="text-meta text-text-tertiary">{{ t().valorEquipo }}</dt><dd class="font-mono text-[18px] font-bold text-text-primary">{{ kpis()[3].valor }}</dd><dd class="text-body-s text-text-tertiary">{{ kpis()[3].nota }}</dd></div>
-              </dl>
+          <!-- Móvil (Figma 171:72205): los 4 KPIs en una tira -->
+          <dl class="grid grid-cols-4 divide-x divide-line-subtle rounded-lg border border-line-subtle bg-bg-card py-2 lg:hidden" [attr.aria-label]="t().tuJornadaAria">
+            @for (k of kpisCortos(); track k.label) {
+              <div class="flex min-w-0 flex-col items-center gap-0.5 px-1"><dt class="text-[10px] font-mono font-medium tracking-[0.08em] text-text-tertiary uppercase">{{ k.label }}</dt><dd class="truncate font-mono text-[17px] leading-tight font-bold tabular-nums" [class]="k.color">{{ k.valor }}</dd></div>
             }
-          </section>
+          </dl>
 
           <!-- Figma «Pista · fútbol sala»: los 5 atletas en rombo -->
           <section class="min-w-0" aria-labelledby="pista-titulo">
-            <div class="mb-3 flex items-end justify-between gap-3">
+            <div class="mb-3 flex items-end justify-between gap-3 max-lg:sr-only">
               <h2 id="pista-titulo" class="text-display-xs">{{ t().alineacion }} · {{ atletas().length }}/{{ plazas() }}</h2>
               <p class="hidden text-body-s text-text-tertiary sm:block">{{ t().toca }}</p>
             </div>
-            <gr-pista-futsal [titulares]="atletas()" [mercado]="rutaMercado()" (abrir)="abrirJugador($event.atleta, $event.origen)" />
+            <gr-pista-futsal [titulares]="atletas()" [mercado]="rutaMercado()" [etiqueta]="t().alineacion + ' · ' + atletas().length + '/' + plazas()" (abrir)="abrirJugador($event.atleta, $event.origen)" />
           </section>
 
           <aside class="flex min-w-0 flex-col gap-4 lg:pt-10">
@@ -164,18 +157,20 @@ const T = {
               </dl>
             </section>
 
-            <section class="flex flex-col gap-3 rounded-lg border border-accent/45 bg-accent-deep/25 p-5">
+            <section class="flex items-center gap-3 rounded-lg border border-accent/45 bg-accent-deep/25 p-3 lg:flex-col lg:items-stretch lg:p-5">
+              <div class="flex min-w-0 flex-1 flex-col gap-1 lg:gap-3">
               @if (plazasLibres() > 0) {
-                <p class="text-label-m text-text-primary">{{ t().quedan(plazasLibres(), monedas(saldo() ?? 0)) }}</p>
-                <p class="text-body-s text-text-secondary">{{ t().fichaLibres }}</p>
+                <p class="text-label-s text-text-primary lg:text-label-m">{{ t().quedan(plazasLibres(), monedas(saldo() ?? 0)) }}</p>
+                <p class="text-body-s text-text-secondary max-lg:line-clamp-1">{{ t().fichaLibres }}</p>
               } @else {
-                <p class="text-label-m text-text-primary">{{ t().completa(monedas(saldo() ?? 0)) }}</p>
-                <p class="text-body-s text-text-secondary">{{ t().vende }}</p>
+                <p class="text-label-s text-text-primary lg:text-label-m">{{ t().completa(monedas(saldo() ?? 0)) }}</p>
+                <p class="text-body-s text-text-secondary max-lg:line-clamp-1">{{ t().vende }}</p>
               }
-                <a grButton variant="primary" [routerLink]="rutaMercado()" iconRight="arrow-right" class="w-full lg:w-auto lg:self-start">{{ t().irMercado }}</a>
+              </div>
+                <a grButton variant="primary" [routerLink]="rutaMercado()" iconRight="arrow-right" class="shrink-0 lg:w-auto lg:self-start">{{ t().irMercado }}</a>
             </section>
 
-            <p class="text-body-s text-text-tertiary">{{ t().tocaVender }}</p>
+            <p class="text-body-s text-text-tertiary max-lg:hidden">{{ t().tocaVender }}</p>
           </aside>
         </div>
       }
@@ -202,7 +197,6 @@ export class MiEquipoPage {
   protected readonly idHoja = signal<string | null>(null);
   protected readonly detalleCargado = signal<AtletaDetalle | null>(null);
   protected readonly operando = signal(false);
-  protected readonly verMas = signal(false);
   /** El elemento que abrió la hoja, para devolverle el foco al cerrar. */
   private origenHoja: HTMLElement | null = null;
 
@@ -231,6 +225,20 @@ export class MiEquipoPage {
       { label: d.tuPuesto, valor: puesto > 0 ? d.puesto(puesto) : '—', color: 'text-accent-text', nota: c?.filas.length ? d.deJugadores(c.filas.length) : '' },
       { label: d.saldoFantasy, valor: e ? this.monedas(e.saldo) : '—', color: 'text-info', nota: this.jugandoCaption() },
       { label: d.valorEquipo, valor: e ? this.monedas(e.valor) : '—', color: 'text-text-primary', nota: e ? d.nAtletas(e.atletas.length, !!this.plazasLibres()) : '' },
+    ];
+  });
+  /** La tira móvil: nota, puesto («1.º/2»), saldo y valor compacto. */
+  protected readonly kpisCortos = computed(() => {
+    const k = this.kpis();
+    const e = this.equipo();
+    const n = this.store.clas()?.filas.length ?? 0;
+    const compacto = (v: number) => new Intl.NumberFormat(this.i18n.locale(), { notation: 'compact', maximumFractionDigits: 2 }).format(v);
+    const d = this.i18n.lang() === 'en' ? ['Score', 'Place', 'Balance', 'Value'] : ['Nota', 'Puesto', 'Saldo', 'Valor'];
+    return [
+      { label: d[0], valor: k[0].valor, color: k[0].color },
+      { label: d[1], valor: k[1].valor + (n && k[1].valor !== '—' ? '/' + n : ''), color: k[1].color },
+      { label: d[2], valor: e ? compacto(e.saldo) : '—', color: k[2].color },
+      { label: d[3], valor: e ? compacto(e.valor) : '—', color: k[3].color },
     ];
   });
   protected readonly jugandoCaption = computed(() => {
