@@ -56,6 +56,7 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	a.AlAnonimizar("raffle", anonimizar)
 	s.registerKPIs()
 	s.registerRifa()
+	s.registerSorteo()
 	return nil
 }
 
