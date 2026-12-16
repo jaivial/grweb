@@ -7,7 +7,7 @@ CREATE TABLE sorteo_participantes (
     nombre         text        NOT NULL CHECK (char_length(nombre) BETWEEN 1 AND 100),
     created_at     timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX sorteo_participantes_comp_created ON sorteo_participantes (competition_id, created_at DESC, id DESC);
+CREATE INDEX sorteo_participantes_comp_created ON sorteo_participantes (competition_id, created_at DESC);
 
 CREATE TABLE sorteo_resultados (
     id                 uuid PRIMARY KEY,
