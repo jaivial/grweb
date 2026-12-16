@@ -59,7 +59,12 @@ export class Shell {
   protected readonly exige2fa = computed(() => !!this.auth.user()?.competiciones.find((c) => c.competitionId === this.cid())?.exige2fa);
   /** One figure for the bell badge and its label (capped like the rail badges). */
   protected readonly unreadTxt = computed(() => { const n = this.notifs.unread(); return n > 99 ? '99+' : String(n); });
-  protected readonly visible = (it: NavItem) => !it.oculto && moduloActivo(this.comps.current()?.modulos, it.modulo) && (!it.perm || !!it.lectura || this.auth.can(this.cid(), it.perm));
+  protected readonly soloSorteo = computed(() => this.auth.esRolSorteo(this.cid()));
+  protected readonly visible = (it: NavItem) => {
+    if (this.soloSorteo()) return it.path === 'sorteo' && moduloActivo(this.comps.current()?.modulos, it.modulo);
+    return !it.oculto && moduloActivo(this.comps.current()?.modulos, it.modulo) &&
+      (!it.perm && !it.perms?.length || !!it.lectura || (!!it.perm && this.auth.can(this.cid(), it.perm)) || !!it.perms?.some((p) => this.auth.can(this.cid(), p)));
+  };
   protected readonly nav = computed(() => NAV.map((g) => ({ ...g, items: g.items.filter((i) => this.visible(i)).map((i) => (i.hijos ? { ...i, hijos: i.hijos.filter((h) => this.visible(h)) } : i)) })).filter((g) => g.items.length));
   /** Sidebar accordions opened or closed by hand; otherwise an accordion is open while one of its pages is shown. */
   private readonly acordeon = signal<Record<string, boolean>>({});
@@ -76,7 +81,7 @@ export class Shell {
     this.acordeon.update((a) => Object.fromEntries(Object.entries(a).filter(([k]) => k !== it.path)));
   }
   /** Figma 49 tab bar order: Inicio · Check-in · Directo · Entradas · Más. */
-  protected readonly tabs = computed(() => ['inicio', 'checkin', 'directo', 'entradas'].map((p) => ALL_ITEMS.find((i) => i.path === p)!).filter((i) => this.visible(i)));
+  protected readonly tabs = computed(() => this.soloSorteo() ? [] : ['inicio', 'checkin', 'directo', 'entradas'].map((p) => ALL_ITEMS.find((i) => i.path === p)!).filter((i) => this.visible(i)));
   protected tabLabel(t: NavItem): string { return t.path === 'checkin' ? 'Check-in' : t.label.split(' ')[0]; }
   protected readonly search = inject(PaletteSearch);
   protected readonly workspaces = computed<BoWorkspace[]>(() => this.comps.list().map((c) => ({
@@ -150,11 +155,12 @@ export class Shell {
   protected onKey(e: KeyboardEvent): void {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      this.openPalette();
+      if (!this.soloSorteo()) this.openPalette();
     }
   }
 
   protected openPalette(): void {
+    if (this.soloSorteo()) return;
     this.onQuery('');
     this.palette.set(true);
   }

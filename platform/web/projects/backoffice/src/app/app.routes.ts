@@ -52,7 +52,9 @@ const homeRedirect: CanActivateFn = async () => {
   if (!auth.isLoggedIn()) return router.createUrlTree(['/login']);
   const list = await comps.load();
   // No membership: Figma 51 «Error · 403» (never /404, whose «Ir al Inicio» would loop back here).
-  return list.length ? router.createUrlTree(['/', list[0].slug, 'inicio']) : router.createUrlTree(['/403'], { queryParams: { motivo: 'sin-competicion' } });
+  if (!list.length) return router.createUrlTree(['/403'], { queryParams: { motivo: 'sin-competicion' } });
+  const first = list[0];
+  return router.createUrlTree(['/', first.slug, auth.esRolSorteo(first.id) ? 'sorteo' : 'inicio']);
 };
 
 /** `/oauth/google?gmail=…[&c=slug]`: landing of the Google OAuth callback when it cannot name the competition (expired
@@ -95,6 +97,9 @@ const compGuard: CanActivateChildFn = async (child) => {
   comps.slug.set(c.slug);
   const path = r?.routeConfig?.path ?? '';
   const seccion = path === ':seccion' ? (r?.paramMap.get('seccion') ?? '') : path;
+  // The «sorteo» role only has one page: any other URL under this competition goes back to Sorteo.
+  const soloSorteo = auth.esRolSorteo(c.id);
+  if (soloSorteo && seccion !== 'sorteo') return router.createUrlTree(['/', c.slug, 'sorteo']);
   const item = ALL_ITEMS.find((i) => i.path === seccion);
   if (path === ':seccion' && !item) return router.createUrlTree(['/404']);
   // a BO module switched off for this edition (Evento y módulos › Módulos): back to Inicio, naming the switch
@@ -103,9 +108,14 @@ const compGuard: CanActivateChildFn = async (child) => {
     toasts.info(`${item?.moduloLabel ?? item?.label} está desactivado en esta edición`, 'Se reactiva en Evento y módulos › Módulos.');
     return router.createUrlTree(['/', c.slug, 'inicio']);
   }
+  const requierePermiso = !!(item?.perm || item?.perms?.length);
+  const tienePermiso = (!!item?.perm && auth.can(c.id, item.perm)) || !!item?.perms?.some((p) => auth.can(c.id, p));
   // a role that requires 2FA grants nothing until it is on: send to Inicio, where the shell explains it and offers to turn it on
-  if (item?.perm && auth.user()?.competiciones.find((m) => m.competitionId === c.id)?.exige2fa) return router.createUrlTree(['/', c.slug, 'inicio']);
-  if (item?.perm && !item.lectura && !auth.can(c.id, item.perm)) return router.createUrlTree(['/403'], { queryParams: { seccion: item.path } });
+  // (the sorteo role has no Inicio: it stays on Sorteo under the shell notice, avoiding a redirect loop)
+  if (requierePermiso && auth.user()?.competiciones.find((m) => m.competitionId === c.id)?.exige2fa) {
+    return soloSorteo ? true : router.createUrlTree(['/', c.slug, 'inicio']);
+  }
+  if (requierePermiso && !item?.lectura && !tienePermiso) return router.createUrlTree(['/403'], { queryParams: { seccion: item?.path } });
   return true;
 };
 

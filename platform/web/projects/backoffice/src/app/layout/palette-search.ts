@@ -35,8 +35,18 @@ export class PaletteSearch {
 
   async search(cid: string | undefined, slug: string | undefined, raw: string): Promise<void> {
     const q = raw.trim(), id = ++this.seq, base = `/${slug}/`;
-    const can = (p?: string) => !p || this.auth.can(cid, p);
     const put = (hits: Hit[]) => hits.map((h) => (this.urls.set(h.id, h.url), h as BoPaletteItem));
+    // The «sorteo» role has a single page: never search other sections or people/ticketing/CRM.
+    if (this.auth.esRolSorteo(cid)) {
+      const sorteo: Hit = { id: 'pag:sorteo', icon: 'gift', title: 'Sorteo', sub: 'Página', url: base + 'sorteo' };
+      const paginas = !q.trim() || 'sorteo'.includes(q.toLowerCase()) ? [sorteo] : [];
+      this.groups.set(paginas.length ? [{ label: 'Páginas · ' + paginas.length, items: put(paginas) }] : []);
+      this.loading.set(false);
+      return;
+    }
+    const can = (p?: string) => !p || this.auth.can(cid, p);
+    const canItem = (i: { perm?: string; perms?: string[] }) =>
+      (!i.perm && !i.perms?.length) || (!!i.perm && can(i.perm)) || !!i.perms?.some((p) => can(p));
     if (!q) {
       const acciones: (Hit & { perm?: string })[] = [
         { id: 'act:entrada', icon: 'plus', title: 'Nueva entrada manual', kbd: 'N E', url: base + 'entradas/reservas', perm: 'entradas.gestionar' },
@@ -48,7 +58,7 @@ export class PaletteSearch {
       return;
     }
     const ql = q.toLowerCase();
-    const paginas: Hit[] = ALL_ITEMS.filter((i) => can(i.perm) && moduloActivo(this.comps.list().find((c) => c.slug === slug)?.modulos, i.modulo) && i.label.toLowerCase().includes(ql)).slice(0, 4)
+    const paginas: Hit[] = ALL_ITEMS.filter((i) => canItem(i) && moduloActivo(this.comps.list().find((c) => c.slug === slug)?.modulos, i.modulo) && i.label.toLowerCase().includes(ql)).slice(0, 4)
       .map((i) => ({ id: 'pag:' + i.path, icon: i.icon, title: i.label, sub: 'Página', url: base + i.path }));
     this.groups.set([{ label: 'Páginas · ' + paginas.length, items: put(paginas) }]);
     if (!cid || q.length < 2) { this.loading.set(false); return; }
