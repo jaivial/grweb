@@ -4,20 +4,16 @@ import { GrAlert, GrBadge, GrButton, GrEmpty, GrIcon, GrSkeleton, confetti } fro
 import { Auth } from '../../core/auth';
 import { Realtime } from '../../core/realtime';
 import { errText } from '../../shared/ui';
-import { SorteoApi, type ParticipanteSorteo, type ResultadoSorteo } from './sorteo-api';
+import { SorteoApi, type ListaParticipantes, type ResultadoSorteo } from './sorteo-api';
 
 const TAU = Math.PI * 2;
 const DURACION_GIRO_MS = 4800;
 const MAX_SECTORES = 16;
 const COLORES_CONFETI = ['#c42b3e', '#e6606b', '#f4f4f5', '#22c55e', '#f9a8d4', '#f5d68a', '#ffd166'];
-const RAFAGAS_CONFETI = [
-  { demora: 0, colores: COLORES_CONFETI, duracion: 5200 },
-  { demora: 380, colores: ['#f5d68a', '#ffd166', '#c42b3e', '#ffffff', '#e6606b'], duracion: 4400 },
-  { demora: 760, colores: ['#f9a8d4', '#22c55e', '#f4f4f5', '#c42b3e', '#ffd166'], duracion: 3800 },
-];
+
 const reducido = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const fechaHora = (iso: string): string =>
-  new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short', hour12: false, timeZone: 'Europe/Madrid' }).format(new Date(iso));
+const formatoFecha = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short', hour12: false, timeZone: 'Europe/Madrid' });
+const fechaHora = (iso: string): string => formatoFecha.format(new Date(iso));
 const normalizarAngulo = (a: number): number => ((a % TAU) + TAU) % TAU;
 
 interface SectorRueda {
@@ -68,7 +64,7 @@ function recortarTexto(ctx: CanvasRenderingContext2D, texto: string, maxWidth: n
           </gr-alert>
         }
 
-        @if (!ps.length) {
+        @if (!ps.total) {
           <section class="rounded-lg border border-line-subtle bg-bg-card p-4 sm:p-6">
             <gr-empty icon="users" title="Todavía no hay participantes" text="Añade participantes en la pestaña Participantes antes de realizar el sorteo.">
               <button grButton variant="primary" (click)="irParticipantes.emit()">Ir a Participantes</button>
@@ -79,9 +75,9 @@ function recortarTexto(ctx: CanvasRenderingContext2D, texto: string, maxWidth: n
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 class="text-ui-h5">Máquina de sorteo</h2>
-                <p class="mt-1 text-body-s text-text-tertiary">El ganador se elige en el servidor con aleatoriedad uniforme entre los {{ ps.length }} participantes.</p>
+                <p class="mt-1 text-body-s text-text-tertiary">El ganador se elige en el servidor con aleatoriedad uniforme entre los {{ ps.total }} participantes.</p>
               </div>
-              <gr-badge tone="accent">{{ ps.length }} {{ ps.length === 1 ? 'participante' : 'participantes' }}</gr-badge>
+              <gr-badge tone="accent">{{ ps.total }} {{ ps.total === 1 ? 'participante' : 'participantes' }}</gr-badge>
             </div>
 
             <div class="relative overflow-hidden rounded-lg border border-line-strong bg-[radial-gradient(120%_100%_at_50%_0%,#251518_0%,#170e10_55%,#0d0809_100%)] px-2 py-5 shadow-[inset_0_0_50px_rgb(0_0_0/0.65)] sm:px-6 sm:py-7">
@@ -108,8 +104,8 @@ function recortarTexto(ctx: CanvasRenderingContext2D, texto: string, maxWidth: n
                 <div class="mt-3 flex flex-col items-center gap-0.5 text-center">
                   <span class="text-mono-xs tracking-[0.18em] text-text-tertiary uppercase">{{ textoEstado() }}</span>
                   <span class="max-w-full break-words font-display text-[22px] leading-tight tracking-wide text-text-primary uppercase sm:text-[28px]">{{ nombreVisible() }}</span>
-                  @if (ps.length > 16) {
-                    <p class="mt-1 max-w-md text-body-xs text-text-tertiary">La ruleta muestra 16 de los {{ ps.length }} participantes; el sorteo es entre todos.</p>
+                  @if (ps.total > maxSectores) {
+                    <p class="mt-1 max-w-md text-body-xs text-text-tertiary">La ruleta muestra {{ maxSectores }} de los {{ ps.total }} participantes; el sorteo es entre todos.</p>
                   }
                 </div>
               </div>
@@ -186,7 +182,8 @@ export class SorteoSortear {
   private readonly ruedaWrapEl = viewChild<ElementRef<HTMLDivElement>>('ruedaWrap');
   private readonly ruedaCanvasEl = viewChild<ElementRef<HTMLCanvasElement>>('ruedaCanvas');
 
-  protected readonly participantes = signal<ParticipanteSorteo[] | null | undefined>(undefined);
+  protected readonly maxSectores = MAX_SECTORES;
+  protected readonly participantes = signal<ListaParticipantes | null | undefined>(undefined);
   protected readonly historial = signal<ResultadoSorteo[] | null | undefined>(undefined);
   protected readonly sorteoEnCurso = signal(false);
   protected readonly animando = signal(false);
@@ -221,9 +218,8 @@ export class SorteoSortear {
 
   private destruido = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private confetiTimers: ReturnType<typeof setTimeout>[] = [];
-  private rafId: number | null = null;
-  private cancelarAnimacion: (() => void) | null = null;
+  private giro: Animation | null = null;
+  private carga = 0;
   private rotacion = 0;
   private tamano = 0;
   private dpr = 1;
@@ -233,8 +229,10 @@ export class SorteoSortear {
       const canvas = this.ruedaCanvasEl()?.nativeElement;
       const wrap = this.ruedaWrapEl()?.nativeElement;
       if (!canvas || !wrap || typeof window === 'undefined') return;
-      this.redimensionarCanvas();
-      this.dibujar();
+      untracked(() => {
+        this.redimensionarCanvas();
+        this.dibujar();
+      });
       let ro: ResizeObserver | undefined;
       if (typeof ResizeObserver !== 'undefined') {
         ro = new ResizeObserver(() => {
@@ -261,8 +259,17 @@ export class SorteoSortear {
       this.dibujar();
     });
     effect(() => {
-      if (!this.cid()) return;
-      untracked(() => void this.cargar());
+      const cid = this.cid();
+      untracked(() => {
+        clearTimeout(this.timer);
+        this.giro?.cancel();
+        this.animando.set(false);
+        this.sorteoEnCurso.set(false);
+        this.resultado.set(null);
+        this.modal.set(false);
+        this.errorSorteo.set(null);
+        if (cid) void this.cargar();
+      });
     });
     const sub = this.realtime.events.subscribe((e) => {
       if (e.tipo === 'sorteo.participantes_actualizados' || e.tipo === 'sorteo.realizado') this.programarRefresco();
@@ -271,8 +278,7 @@ export class SorteoSortear {
     inject(DestroyRef).onDestroy(() => {
       this.destruido = true;
       clearTimeout(this.timer);
-      this.detenerGiro();
-      this.limpiarConfeti();
+      this.giro?.cancel();
       sub.unsubscribe();
       resync.unsubscribe();
     });
@@ -281,17 +287,18 @@ export class SorteoSortear {
   protected async cargar(silencioso = false): Promise<void> {
     const cid = this.cid();
     if (!cid) return;
+    const carga = ++this.carga;
     if (!silencioso) {
       this.participantes.set(undefined);
       this.historial.set(undefined);
     }
     try {
-      const [ps, hs] = await Promise.all([this.api.participantes(cid), this.api.historial(cid)]);
-      if (this.destruido || cid !== this.cid()) return;
+      const [ps, hs] = await Promise.all([this.api.muestra(cid, MAX_SECTORES), this.api.historial(cid)]);
+      if (this.destruido || cid !== this.cid() || carga !== this.carga) return;
       this.participantes.set(ps);
       this.historial.set(hs);
       if (!this.animando() && !this.sorteoEnCurso() && !this.resultado()) {
-        this.muestra.set(this.elegirMuestra(ps));
+        this.muestra.set(ps.items);
         this.indiceGanador.set(null);
         if (!silencioso) this.rotacion = 0;
         afterNextRender(() => {
@@ -301,7 +308,7 @@ export class SorteoSortear {
         }, { injector: this.injector });
       }
     } catch {
-      if (!silencioso && !this.destruido && cid === this.cid()) {
+      if (!silencioso && !this.destruido && cid === this.cid() && carga === this.carga) {
         this.participantes.set(null);
         this.historial.set(null);
       }
@@ -316,146 +323,70 @@ export class SorteoSortear {
   protected async realizar(): Promise<void> {
     if (!this.puedeSortear() || this.sorteoEnCurso() || this.animando()) return;
     const cid = this.cid();
-    const ps = this.participantes() ?? [];
-    if (!cid || !ps.length) return;
+    const ps = this.participantes();
+    if (!cid || !ps?.total) return;
     this.modal.set(false);
     this.resultado.set(null);
     this.errorSorteo.set(null);
-    this.limpiarConfeti();
     this.indiceGanador.set(null);
-    this.dibujar();
     this.sorteoEnCurso.set(true);
     let res: ResultadoSorteo;
     try {
       res = await this.api.realizarSorteo(cid);
     } catch (e) {
-      if (this.destruido) return;
+      if (this.destruido || cid !== this.cid()) return;
       this.sorteoEnCurso.set(false);
       this.errorSorteo.set(errText(e, 'No se pudo realizar el sorteo.'));
       return;
     }
-    if (this.destruido) return;
+    if (this.destruido || cid !== this.cid()) return;
     this.historial.update((h) => (h ? [res, ...h.filter((x) => x.id !== res.id)].slice(0, 100) : h));
     const actuales = this.participantes() ?? ps;
-    if (reducido()) {
-      this.fijarGanador(res, actuales);
-      this.mostrarGanador(res);
-      return;
+    const ganador = { id: res.participanteId, nombre: res.participanteNombre };
+    const sectores: SectorRueda[] = actuales.items.slice();
+    let idx = sectores.findIndex((p) => p.id === ganador.id);
+    if (idx < 0) idx = Math.min(sectores.length, MAX_SECTORES - 1);
+    sectores[idx] = ganador;
+
+    this.muestra.set(sectores);
+    const paso = TAU / sectores.length;
+    const destino = normalizarAngulo(-(idx + 0.5) * paso);
+    const canvas = this.ruedaCanvasEl()?.nativeElement;
+    if (!reducido() && canvas?.animate) {
+      this.animando.set(true);
+      this.dibujar();
+      if (!(await this.animarHasta(canvas, destino, paso)) || this.destruido || cid !== this.cid()) return;
     }
-    await this.animarHasta(res, actuales);
-    if (this.destruido) return;
+    this.rotacion = destino;
+    this.indiceGanador.set(idx);
+    this.dibujar();
     this.mostrarGanador(res);
   }
 
-  private elegirMuestra(ps: ParticipanteSorteo[], ganador?: { id: string; nombre: string }): SectorRueda[] {
-    const todos = ps.map((p) => ({ id: p.id, nombre: p.nombre }));
-    if (!ganador) {
-      if (todos.length <= MAX_SECTORES) return todos;
-      const paso = todos.length / MAX_SECTORES;
-      return Array.from({ length: MAX_SECTORES }, (_, i) => todos[Math.floor(i * paso)]);
-    }
-    const enLista = todos.find((p) => p.id === ganador.id) ?? todos.find((p) => p.nombre === ganador.nombre);
-    if (todos.length <= MAX_SECTORES) {
-      if (enLista) return todos;
-      if (!todos.length) return [ganador];
-      return todos.length < MAX_SECTORES ? [...todos, ganador] : [...todos.slice(0, MAX_SECTORES - 1), ganador];
-    }
-    const win = enLista ?? ganador;
-    const otros = todos.filter((p) => p.id !== win.id);
-    const elegidos: SectorRueda[] = [win];
-    const cupo = MAX_SECTORES - elegidos.length;
-    const paso = otros.length / cupo;
-    for (let i = 0; i < cupo; i++) elegidos.push(otros[Math.floor(i * paso)]);
-    for (let i = elegidos.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [elegidos[i], elegidos[j]] = [elegidos[j], elegidos[i]];
-    }
-    return elegidos;
-  }
-
-  private indiceDeGanador(muestra: SectorRueda[], ganador: { id: string; nombre: string }): number {
-    const porId = muestra.findIndex((p) => p.id === ganador.id);
-    return porId >= 0 ? porId : Math.max(0, muestra.findIndex((p) => p.nombre === ganador.nombre));
-  }
-
-  private fijarGanador(res: ResultadoSorteo, ps: ParticipanteSorteo[]): void {
-    const ganador = { id: res.participanteId, nombre: res.participanteNombre };
-    const muestra = this.elegirMuestra(ps, ganador);
-    this.muestra.set(muestra);
-    const idx = this.indiceDeGanador(muestra, ganador);
-    const step = TAU / Math.max(1, muestra.length);
-    this.rotacion = normalizarAngulo(-(idx + 0.5) * step);
-    this.indiceGanador.set(idx);
-    this.dibujar();
-  }
-
-  private animarHasta(res: ResultadoSorteo, ps: ParticipanteSorteo[]): Promise<void> {
-    const ganador = { id: res.participanteId, nombre: res.participanteNombre };
-    const muestra = this.elegirMuestra(ps, ganador);
-    this.muestra.set(muestra);
-    this.indiceGanador.set(null);
-    const idx = this.indiceDeGanador(muestra, ganador);
-    const step = TAU / Math.max(1, muestra.length);
-    const deseado = normalizarAngulo(-(idx + 0.5) * step);
-    const delta = normalizarAngulo(deseado - normalizarAngulo(this.rotacion));
+  private async animarHasta(canvas: HTMLCanvasElement, destino: number, paso: number): Promise<boolean> {
     const vueltas = 6 + Math.floor(Math.random() * 2);
-    const inicio = this.rotacion;
-    const final = inicio + vueltas * TAU + delta;
-    // Small extra angle so the last 14 % of the spin settles with a damped bounce exactly on the winner.
-    const overshoot = Math.max(0.035, Math.min(0.15, step * 0.13));
-    const duracion = DURACION_GIRO_MS;
-    this.animando.set(true);
-    this.dibujar();
-    return new Promise<void>((resolve) => {
-      let terminado = false;
-      const finish = () => {
-        if (terminado) return;
-        terminado = true;
-        if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-        this.rafId = null;
-        this.cancelarAnimacion = null;
-        resolve();
-      };
-      this.cancelarAnimacion = finish;
-      const arranque = performance.now();
-      const frame = (ahora: number) => {
-        if (terminado) return;
-        if (this.destruido) {
-          finish();
-          return;
-        }
-        const t = Math.min(1, Math.max(0, (ahora - arranque) / duracion));
-        let angulo: number;
-        const tAsentar = 0.86;
-        if (t < tAsentar) {
-          const q = t / tAsentar;
-          const e = 1 - Math.pow(1 - q, 3.6);
-          angulo = inicio + (final + overshoot - inicio) * e;
-        } else {
-          const u = (t - tAsentar) / (1 - tAsentar);
-          angulo = final + overshoot * Math.cos(u * Math.PI * 2.5) * Math.pow(1 - u, 1.8);
-        }
-        this.rotacion = angulo;
-        this.dibujar();
-        if (t >= 1) {
-          this.rotacion = final;
-          this.indiceGanador.set(idx);
-          this.dibujar();
-          finish();
-          return;
-        }
-        this.rafId = requestAnimationFrame(frame);
-      };
-      this.rafId = requestAnimationFrame(frame);
+    const avance = vueltas * TAU + normalizarAngulo(destino - this.rotacion);
+    const rebote = Math.max(0.035, Math.min(0.15, paso * 0.13));
+    // Keep the wheel rasterized during the spin; the browser animates only its transform.
+    const fotogramas = Array.from({ length: 97 }, (_, i) => {
+      const t = i / 96;
+      const u = (t - 0.86) / 0.14;
+      const angulo = t < 0.86
+        ? (avance + rebote) * (1 - Math.pow(1 - t / 0.86, 3.6))
+        : avance + rebote * Math.cos(u * Math.PI * 2.5) * Math.pow(Math.max(0, 1 - u), 1.8);
+      return { transform: `rotate(${angulo}rad)` };
     });
-  }
-
-  private detenerGiro(): void {
-    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    this.rafId = null;
-    const cancelar = this.cancelarAnimacion;
-    this.cancelarAnimacion = null;
-    cancelar?.();
+    const giro = canvas.animate(fotogramas, { duration: DURACION_GIRO_MS, fill: 'forwards' });
+    this.giro = giro;
+    try {
+      await giro.finished;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      giro.cancel();
+      if (this.giro === giro) this.giro = null;
+    }
   }
 
   private redimensionarCanvas(): void {
@@ -668,27 +599,7 @@ export class SorteoSortear {
     this.sorteoEnCurso.set(false);
     this.resultado.set(res);
     this.modal.set(true);
-    this.lanzarConfeti();
-  }
-
-  private limpiarConfeti(): void {
-    for (const t of this.confetiTimers) clearTimeout(t);
-    this.confetiTimers = [];
-  }
-
-  private lanzarConfeti(): void {
-    this.limpiarConfeti();
-    if (reducido()) return;
-    for (const rafaga of RAFAGAS_CONFETI) {
-      if (rafaga.demora === 0) {
-        confetti(rafaga.colores, rafaga.duracion);
-        continue;
-      }
-      const t = setTimeout(() => {
-        if (!this.destruido) confetti(rafaga.colores, rafaga.duracion);
-      }, rafaga.demora);
-      this.confetiTimers.push(t);
-    }
+    confetti(COLORES_CONFETI, 2400);
   }
 
   protected cerrarModal(): void {

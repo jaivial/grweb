@@ -19,7 +19,7 @@ export interface ResultadoSorteo {
   createdAt: string;
 }
 
-interface ListaParticipantes {
+export interface ListaParticipantes {
   items: ParticipanteSorteo[];
   total: number;
 }
@@ -35,6 +35,10 @@ export class SorteoApi {
 
   async participantes(cid: string): Promise<ParticipanteSorteo[]> {
     return (await firstValueFrom(this.http.get<ListaParticipantes>(`${this.b(cid)}/participantes`))).items ?? [];
+  }
+
+  muestra(cid: string, limite: number): Promise<ListaParticipantes> {
+    return firstValueFrom(this.http.get<ListaParticipantes>(`${this.b(cid)}/participantes`, { params: { limite } }));
   }
 
   async anadirParticipante(cid: string, nombre: string): Promise<ParticipanteSorteo[]> {

@@ -72,20 +72,25 @@ func permitirSorteo(ctx context.Context, cid uuid.UUID, perms ...string) error {
 	return problem.Forbidden("Tu rol no tiene el permiso «" + strings.Join(perms, "» ni «") + "» en esta competición.")
 }
 
-func (s *Svc) participantesLista(ctx context.Context, q queryQ, cid uuid.UUID) ([]ParticipanteSorteo, error) {
-	rows, err := q.Query(ctx, `SELECT id, nombre, created_at FROM sorteo_participantes WHERE competition_id = $1
-		ORDER BY created_at DESC, id DESC`, cid)
+func (s *Svc) participantesLista(ctx context.Context, q queryQ, cid uuid.UUID, limite int) (*listaParticipantes, error) {
+	rows, err := q.Query(ctx, `SELECT id, nombre, created_at,
+		CASE WHEN $2 > 0 THEN (SELECT COUNT(*) FROM sorteo_participantes WHERE competition_id = $1) ELSE 0 END
+		FROM sorteo_participantes WHERE competition_id = $1
+		ORDER BY created_at DESC, id DESC LIMIT NULLIF($2, 0)`, cid, limite)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []ParticipanteSorteo{}
+	out := &listaParticipantes{Items: []ParticipanteSorteo{}}
 	for rows.Next() {
 		var p ParticipanteSorteo
-		if err := rows.Scan(&p.ID, &p.Nombre, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Nombre, &p.CreatedAt, &out.Total); err != nil {
 			return nil, err
 		}
-		out = append(out, p)
+		out.Items = append(out.Items, p)
+	}
+	if limite == 0 {
+		out.Total = len(out.Items)
 	}
 	return out, rows.Err()
 }
@@ -104,16 +109,20 @@ func (s *Svc) registerSorteo() {
 		CID uuid.UUID `path:"cid"`
 	}
 
+	type listaIn struct {
+		CID    uuid.UUID `path:"cid"`
+		Limite int       `query:"limite" minimum:"0" maximum:"16" doc:"Máximo de filas para la ruleta (0 devuelve la lista completa); total cuenta todos los boletos"`
+	}
 	huma.Register(api, huma.Operation{OperationID: "sorteo-participantes-listar", Method: http.MethodGet, Path: base + "/participantes", Summary: "Participantes del sorteo presencial (más recientes primero)", Tags: tagSorteo, Security: bearer, Middlewares: adminMw},
-		func(ctx context.Context, in *cidIn) (*participantesOut, error) {
+		func(ctx context.Context, in *listaIn) (*participantesOut, error) {
 			if err := permitirSorteo(ctx, in.CID, "sorteo.gestionar", "sorteo.sortear"); err != nil {
 				return nil, err
 			}
-			it, err := s.participantesLista(ctx, s.a.DB, in.CID)
+			lista, err := s.participantesLista(ctx, s.a.DB, in.CID, in.Limite)
 			if err != nil {
 				return nil, err
 			}
-			return &participantesOut{Body: &listaParticipantes{Items: it, Total: len(it)}}, nil
+			return &participantesOut{Body: lista}, nil
 		})
 
 	type crearParticipanteIn struct {
@@ -140,12 +149,12 @@ func (s *Svc) registerSorteo() {
 				if _, err := tx.Exec(ctx, `INSERT INTO sorteo_participantes (id, competition_id, nombre) VALUES ($1, $2, $3)`, id, in.CID, nombre); err != nil {
 					return err
 				}
-				it, err := s.participantesLista(ctx, tx, in.CID)
+				lista, err := s.participantesLista(ctx, tx, in.CID, 0)
 				if err != nil {
 					return err
 				}
-				out = &listaParticipantes{Items: it, Total: len(it)}
-				return eventoParticipantes(ctx, tx, in.CID, id, "alta", len(it))
+				out = lista
+				return eventoParticipantes(ctx, tx, in.CID, id, "alta", lista.Total)
 			}); err != nil {
 				return nil, err
 			}
@@ -170,12 +179,12 @@ func (s *Svc) registerSorteo() {
 				if tag.RowsAffected() == 0 {
 					return problem.NotFound("Participante no encontrado.")
 				}
-				it, err := s.participantesLista(ctx, tx, in.CID)
+				lista, err := s.participantesLista(ctx, tx, in.CID, 0)
 				if err != nil {
 					return err
 				}
-				out = &listaParticipantes{Items: it, Total: len(it)}
-				return eventoParticipantes(ctx, tx, in.CID, in.ID, "baja", len(it))
+				out = lista
+				return eventoParticipantes(ctx, tx, in.CID, in.ID, "baja", lista.Total)
 			}); err != nil {
 				return nil, err
 			}
@@ -188,37 +197,24 @@ func (s *Svc) registerSorteo() {
 				return nil, err
 			}
 			var res ResultadoSorteo
-			if err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
-				type candidato struct {
-					id     uuid.UUID
-					nombre string
-				}
-				rows, err := tx.Query(ctx, `SELECT id, nombre FROM sorteo_participantes WHERE competition_id = $1 ORDER BY created_at DESC, id DESC`, in.CID)
-				if err != nil {
+			// Count and select from the same snapshot, even if tickets are added or removed during the draw.
+			if err := pgx.BeginTxFunc(ctx, s.a.DB, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+				var total int64
+				if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sorteo_participantes WHERE competition_id = $1`, in.CID).Scan(&total); err != nil {
 					return err
 				}
-				candidatos := []candidato{}
-				for rows.Next() {
-					var c candidato
-					if err := rows.Scan(&c.id, &c.nombre); err != nil {
-						rows.Close()
-						return err
-					}
-					candidatos = append(candidatos, c)
-				}
-				rows.Close()
-				if err := rows.Err(); err != nil {
-					return err
-				}
-				if len(candidatos) == 0 {
+				if total == 0 {
 					return problem.Unprocessable("SIN_PARTICIPANTES", "Aún no hay participantes para realizar el sorteo.")
 				}
-				n, err := rand.Int(rand.Reader, big.NewInt(int64(len(candidatos))))
+				n, err := rand.Int(rand.Reader, big.NewInt(total))
 				if err != nil {
 					return err
 				}
-				elegido := candidatos[n.Int64()]
-				res = ResultadoSorteo{ID: newID(), ParticipanteID: elegido.id, ParticipanteNombre: elegido.nombre, Total: len(candidatos), Actor: actor(ctx)}
+				res = ResultadoSorteo{ID: newID(), Total: int(total), Actor: actor(ctx)}
+				if err := tx.QueryRow(ctx, `SELECT id, nombre FROM sorteo_participantes WHERE competition_id = $1
+					ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET $2`, in.CID, n.Int64()).Scan(&res.ParticipanteID, &res.ParticipanteNombre); err != nil {
+					return err
+				}
 				if err := tx.QueryRow(ctx, `INSERT INTO sorteo_resultados (id, competition_id, participante_id, participante_nombre, total, actor)
 					VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at`,
 					res.ID, in.CID, res.ParticipanteID, res.ParticipanteNombre, res.Total, res.Actor).Scan(&res.CreatedAt); err != nil {
