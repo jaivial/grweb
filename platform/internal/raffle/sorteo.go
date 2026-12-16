@@ -211,8 +211,10 @@ func (s *Svc) registerSorteo() {
 					return err
 				}
 				res = ResultadoSorteo{ID: newID(), Total: int(total), Actor: actor(ctx)}
-				if err := tx.QueryRow(ctx, `SELECT id, nombre FROM sorteo_participantes WHERE competition_id = $1
-					ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET $2`, in.CID, n.Int64()).Scan(&res.ParticipanteID, &res.ParticipanteNombre); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT id, nombre FROM sorteo_participantes WHERE id = (
+					SELECT id FROM sorteo_participantes WHERE competition_id = $1
+					ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET $2
+				)`, in.CID, n.Int64()).Scan(&res.ParticipanteID, &res.ParticipanteNombre); err != nil {
 					return err
 				}
 				if err := tx.QueryRow(ctx, `INSERT INTO sorteo_resultados (id, competition_id, participante_id, participante_nombre, total, actor)
