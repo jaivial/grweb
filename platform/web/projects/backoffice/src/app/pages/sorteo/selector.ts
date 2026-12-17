@@ -24,7 +24,7 @@ const detalle = (s: SorteoItem): string =>
   template: `
     @let actual = seleccionado();
     <div (boOutside)="cerrar()">
-    <button type="button" (click)="abierto.set(!abierto())" [attr.aria-expanded]="abierto()" aria-haspopup="listbox" aria-label="Sorteo"
+    <button type="button" (click)="alternar()" [attr.aria-expanded]="abierto()" aria-haspopup="listbox" aria-label="Sorteo"
       class="flex h-13 w-full items-center gap-2 rounded-md border bg-bg-card px-2 text-left transition-colors hover:border-line-hover motion-reduce:transition-none sm:w-[320px] ${focus}"
       [class.border-accent]="abierto()" [class.border-line-subtle]="!abierto()">
       <span class="flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent/16 text-accent-text"><gr-icon name="ticket" [size]="16" /></span>
@@ -35,13 +35,13 @@ const detalle = (s: SorteoItem): string =>
       <gr-icon name="chevrons-up-down" [size]="14" class="shrink-0 text-text-tertiary" />
     </button>
 
-    @if (abierto()) {
-      <div class="absolute top-full left-0 z-40 mt-2 hidden w-[320px] flex-col rounded-md border border-line-strong bg-bg-raised p-1 shadow-card xl:flex" role="listbox" aria-label="Sorteos">
+    @if (abierto() && !hoja()) {
+      <div class="absolute top-full left-0 z-40 mt-2 flex w-[320px] flex-col rounded-md border border-line-strong bg-bg-raised p-1 shadow-card" role="listbox" aria-label="Sorteos">
         <ng-container *ngTemplateOutlet="opciones; context: { $implicit: false }" />
       </div>
     }
-    <div class="xl:hidden">
-      <bo-hoja [abierto]="abierto()" titulo="Sorteo" (cerrar)="cerrar()">
+    <div>
+      <bo-hoja [abierto]="abierto() && hoja()" titulo="Sorteo" (cerrar)="cerrar()">
         <ng-container *ngTemplateOutlet="opciones; context: { $implicit: true }" />
       </bo-hoja>
     </div>
@@ -80,10 +80,18 @@ export class SorteoSelector {
   readonly pick = output<string>();
   readonly nuevo = output<string>();
   protected readonly abierto = signal(false);
+  /** Phones and tablets (< 1280 px): bottom sheet; desktop: dropdown. Decided when it opens. */
+  protected readonly hoja = signal(false);
   protected readonly nombre = signal('');
   protected readonly creando = signal(false);
   protected readonly seleccionado = computed(() => this.items().find((s) => s.id === this.current()) ?? null);
   protected readonly detalle = detalle;
+
+  protected alternar(): void {
+    if (this.abierto()) return this.cerrar();
+    this.hoja.set(typeof matchMedia === 'function' && !matchMedia('(min-width: 1280px)').matches);
+    this.abierto.set(true);
+  }
 
   protected cerrar(): void {
     this.abierto.set(false);

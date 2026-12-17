@@ -214,8 +214,7 @@ func rangoInvalido(inicio, fin int) error {
 }
 
 // insertarBoletos adds one participant per ticket number, in batches (a range can be up to 10.000 numbers) and
-// returns how many rows were really inserted: ON CONFLICT DO NOTHING makes two concurrent injections of the same
-// range safe (the partial unique index on 4-digit names of the sorteo skips the numbers the other one inserted).
+// returns how many rows were inserted. The caller holds the sorteo's injection lock (advisory lock).
 func insertarBoletos(ctx context.Context, tx pgx.Tx, cid, sid uuid.UUID, numeros []int) (int, error) {
 	const lote = 500
 	insertados := 0
@@ -231,7 +230,6 @@ func insertarBoletos(ctx context.Context, tx pgx.Tx, cid, sid uuid.UUID, numeros
 			sb.WriteString(fmt.Sprintf("($%d,$%d,$%d,$%d)", j*4+1, j*4+2, j*4+3, j*4+4))
 			args = append(args, newID(), cid, sid, boleto(n))
 		}
-		sb.WriteString(` ON CONFLICT DO NOTHING`)
 		tag, err := tx.Exec(ctx, sb.String(), args...)
 		if err != nil {
 			return 0, err
@@ -379,10 +377,6 @@ func (s *Svc) registerSorteo() {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `INSERT INTO sorteo_participantes (id, competition_id, sorteo_id, nombre) VALUES ($1, $2, $3, $4)`, id, in.CID, sid, nombre); err != nil {
-					var pgErr *pgconn.PgError
-					if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "sorteo_participantes_boleto_unico" {
-						return problem.Conflict("BOLETO_DUPLICADO", "Ese número de boleto ya existe en este sorteo.")
-					}
 					return err
 				}
 				lista, err := s.participantesLista(ctx, tx, sid, 0)
@@ -483,6 +477,11 @@ func (s *Svc) registerSorteo() {
 				if err != nil {
 					return err
 				}
+				// Two injections of the same sorteo at once (two devices) run one after the other: the second one sees the
+				// numbers the first inserted and skips them, so a range never duplicates tickets.
+				if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('sorteo-inyeccion:' || $1::text, 0))`, sid); err != nil {
+					return err
+				}
 				existentes, err := s.existentesEnRango(ctx, tx, sid, in.Body.Inicio, in.Body.Fin)
 				if err != nil {
 					return err
@@ -506,7 +505,7 @@ func (s *Svc) registerSorteo() {
 				if err != nil {
 					return err
 				}
-				omitidos := in.Body.Fin - in.Body.Inicio + 1 - insertados
+				omitidos := len(existentes)
 				out = &resultadoInyeccion{listaParticipantes: *lista, Insertados: insertados, Omitidos: omitidos}
 				return eventoInyeccion(ctx, tx, in.CID, sid, insertados, omitidos, lista.Total)
 			}); err != nil {
