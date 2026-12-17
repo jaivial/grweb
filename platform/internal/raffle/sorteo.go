@@ -213,9 +213,12 @@ func rangoInvalido(inicio, fin int) error {
 	return nil
 }
 
-// insertarBoletos adds one participant per ticket number, in batches (a range can be up to 10.000 numbers).
-func insertarBoletos(ctx context.Context, tx pgx.Tx, cid, sid uuid.UUID, numeros []int) error {
+// insertarBoletos adds one participant per ticket number, in batches (a range can be up to 10.000 numbers) and
+// returns how many rows were really inserted: ON CONFLICT DO NOTHING makes two concurrent injections of the same
+// range safe (the partial unique index on 4-digit names of the sorteo skips the numbers the other one inserted).
+func insertarBoletos(ctx context.Context, tx pgx.Tx, cid, sid uuid.UUID, numeros []int) (int, error) {
 	const lote = 500
+	insertados := 0
 	for i := 0; i < len(numeros); i += lote {
 		hasta := min(i+lote, len(numeros))
 		args := make([]any, 0, (hasta-i)*4)
@@ -228,11 +231,14 @@ func insertarBoletos(ctx context.Context, tx pgx.Tx, cid, sid uuid.UUID, numeros
 			sb.WriteString(fmt.Sprintf("($%d,$%d,$%d,$%d)", j*4+1, j*4+2, j*4+3, j*4+4))
 			args = append(args, newID(), cid, sid, boleto(n))
 		}
-		if _, err := tx.Exec(ctx, sb.String(), args...); err != nil {
-			return err
+		sb.WriteString(` ON CONFLICT DO NOTHING`)
+		tag, err := tx.Exec(ctx, sb.String(), args...)
+		if err != nil {
+			return 0, err
 		}
+		insertados += int(tag.RowsAffected())
 	}
-	return nil
+	return insertados, nil
 }
 
 func eventoParticipantes(ctx context.Context, tx pgx.Tx, cid, sid, participanteID uuid.UUID, accion string, total int) error {
@@ -373,6 +379,10 @@ func (s *Svc) registerSorteo() {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `INSERT INTO sorteo_participantes (id, competition_id, sorteo_id, nombre) VALUES ($1, $2, $3, $4)`, id, in.CID, sid, nombre); err != nil {
+					var pgErr *pgconn.PgError
+					if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "sorteo_participantes_boleto_unico" {
+						return problem.Conflict("BOLETO_DUPLICADO", "Ese número de boleto ya existe en este sorteo.")
+					}
 					return err
 				}
 				lista, err := s.participantesLista(ctx, tx, sid, 0)
@@ -488,15 +498,17 @@ func (s *Svc) registerSorteo() {
 						nuevos = append(nuevos, n)
 					}
 				}
-				if err := insertarBoletos(ctx, tx, in.CID, sid, nuevos); err != nil {
+				insertados, err := insertarBoletos(ctx, tx, in.CID, sid, nuevos)
+				if err != nil {
 					return err
 				}
 				lista, err := s.participantesLista(ctx, tx, sid, 0)
 				if err != nil {
 					return err
 				}
-				out = &resultadoInyeccion{listaParticipantes: *lista, Insertados: len(nuevos), Omitidos: len(existentes)}
-				return eventoInyeccion(ctx, tx, in.CID, sid, len(nuevos), len(existentes), lista.Total)
+				omitidos := in.Body.Fin - in.Body.Inicio + 1 - insertados
+				out = &resultadoInyeccion{listaParticipantes: *lista, Insertados: insertados, Omitidos: omitidos}
+				return eventoInyeccion(ctx, tx, in.CID, sid, insertados, omitidos, lista.Total)
 			}); err != nil {
 				return nil, err
 			}
