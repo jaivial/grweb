@@ -1,7 +1,7 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -14,6 +14,8 @@ import { BoCheckbox } from '../../shared/kit/controls';
 import { PremiosPage } from '../social/premios/premios';
 import { RifaApi, euros, eurosCorto, type RifaConfig, type RifaHistorial, type RifaItem, type RifaItemIn } from './api';
 import { SorteoParticipantes } from './participantes';
+import { SorteoApi, type SorteoItem } from './sorteo-api';
+import { SorteoSelector } from './selector';
 import { SorteoSortear } from './sortear';
 
 type Tab = 'participantes' | 'sortear' | 'items' | 'config' | 'ganadores' | 'historial' | 'premios';
@@ -40,7 +42,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
  *  create/edit an object with its BunnyCDN photo and (optionally) the winning ticket of each object. */
 @Component({
   selector: 'bo-sorteo',
-  imports: [PremiosPage, SorteoParticipantes, SorteoSortear, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSkeleton],
+  imports: [PremiosPage, SorteoParticipantes, SorteoSortear, SorteoSelector, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `.cdk-drag-preview{box-shadow:0 12px 32px rgb(0 0 0/.5)}.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:transform .2s ease}@media (prefers-reduced-motion:reduce){.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:none}}`,
   template: `
@@ -77,6 +79,9 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
           </section>
         }
       }
+      @if (!editando() && (tab() === 'participantes' || tab() === 'sortear')) {
+        <bo-sorteo-selector [items]="sorteos() ?? []" [current]="sorteoId()" [puedeCrear]="puede()" (pick)="elegirSorteo($event)" (nuevo)="crearSorteo($event)" />
+      }
       <bo-tabs-movil label="Sorteo">
       <nav class="flex gap-1 overflow-x-auto border-b border-line-subtle [scrollbar-width:none]" aria-label="Sorteo">
         @for (t of tabs(); track t.v) {
@@ -90,8 +95,8 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
       </nav>
       </bo-tabs-movil>
 
-      @if (tab() === 'participantes' && !editando()) { <bo-sorteo-participantes [cid]="cid()" [puede]="puede()" /> }
-      @else if (tab() === 'sortear' && !editando()) { <bo-sorteo-sortear [cid]="cid()" (irParticipantes)="ir('participantes')" /> }
+      @if (tab() === 'participantes' && !editando()) { <bo-sorteo-participantes [cid]="cid()" [sorteoId]="sorteoId()" [puede]="puede()" /> }
+      @else if (tab() === 'sortear' && !editando()) { <bo-sorteo-sortear [cid]="cid()" [sorteoId]="sorteoId()" (irParticipantes)="ir('participantes')" /> }
       @else if (tab() === 'premios' && !editando()) { <bo-premios [embebido]="true" /> }
       @else if (its === null) { <gr-empty icon="wifi-off" title="No hemos podido cargar la rifa"><button grButton (click)="cargar()">Reintentar</button></gr-empty> }
       @else if (its === undefined || !c) { <gr-skeleton class="h-96 rounded-lg" /> }
@@ -257,6 +262,8 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
 })
 export class SorteoPage {
   private readonly api = inject(RifaApi);
+  private readonly sorteoApi = inject(SorteoApi);
+  private readonly selector = viewChild(SorteoSelector);
   private readonly auth = inject(Auth);
   private readonly media = inject(Media);
   private readonly toasts = inject(GrToasts);
@@ -273,6 +280,8 @@ export class SorteoPage {
   protected readonly aLocal = aLocal;
   private readonly todosLosTabs: { v: Tab; l: string }[] = [{ v: 'participantes', l: 'Participantes' }, { v: 'sortear', l: 'Sortear' }, { v: 'items', l: 'Items' }, { v: 'config', l: 'Configuración' }, { v: 'ganadores', l: 'Ganadores' }, { v: 'historial', l: 'Historial' }, { v: 'premios', l: 'Premios de juegos' }];
   protected readonly tabs = computed(() => (this.soloSorteo() ? this.todosLosTabs.filter((t) => t.v === 'participantes' || t.v === 'sortear') : this.todosLosTabs));
+  protected readonly sorteos = signal<SorteoItem[] | null | undefined>(undefined);
+  protected readonly sorteoId = signal('');
   protected readonly items = signal<RifaItem[] | null | undefined>(undefined);
   protected readonly cfg = signal<RifaConfig | null>(null);
   protected readonly tab = signal<Tab>(this.tabInicial());
@@ -305,6 +314,7 @@ export class SorteoPage {
     return `Rifa presencial en efectivo · ${its.length} items (${vis} visibles)` + (c.fechaSorteo ? ` · sorteo ${fechaSorteo(c.fechaSorteo)}` : '') + (c.lugar ? ' en el recinto' : '');
   });
   private t: ReturnType<typeof setTimeout> | undefined;
+  private tSorteos: ReturnType<typeof setTimeout> | undefined;
   private readonly http = inject(HttpClient);
   /** Motivo del bloqueo del módulo «sorteo» (null = desbloqueado). */
   protected readonly bloqueo = signal<string | null>(null);
@@ -360,6 +370,7 @@ export class SorteoPage {
       if (!cid) return;
       const soloSorteo = this.soloSorteo();
       untracked(() => {
+        void this.cargarSorteos();
         if (soloSorteo) return; // this role only has Participantes and Sortear (no Rifa/items/config APIs)
         void this.cargar();
         void this.cargarBloqueo();
@@ -367,14 +378,51 @@ export class SorteoPage {
       });
     });
     const sub = inject(Realtime).events.subscribe((e) => {
+      if (e.tipo.startsWith('sorteo.')) {
+        clearTimeout(this.tSorteos);
+        this.tSorteos = setTimeout(() => void this.cargarSorteos(), 500);
+        return;
+      }
       if (!e.tipo.startsWith('rifa.') || this.guardando() || this.soloSorteo()) return;
       clearTimeout(this.t);
       this.t = setTimeout(() => void this.cargar(e.tipo === 'rifa.config_actualizada'), 600);
     });
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.t);
+      clearTimeout(this.tSorteos);
       sub.unsubscribe();
     });
+  }
+
+  /** Sorteos (workspaces) of the competition; keeps the selected one when it still exists, else picks the first. */
+  protected async cargarSorteos(): Promise<void> {
+    const cid = this.cid();
+    if (!cid) return;
+    try {
+      const lista = await this.sorteoApi.sorteos(cid);
+      if (cid !== this.cid()) return;
+      this.sorteos.set(lista);
+      if (!lista.some((s) => s.id === this.sorteoId())) this.sorteoId.set(lista[0]?.id ?? '');
+    } catch {
+      if (cid === this.cid() && !this.sorteos()) this.sorteos.set(null);
+    }
+  }
+
+  protected elegirSorteo(id: string): void {
+    this.sorteoId.set(id);
+  }
+
+  protected async crearSorteo(nombre: string): Promise<void> {
+    try {
+      const creado = await this.sorteoApi.crearSorteo(this.cid(), nombre);
+      this.sorteos.update((l) => [...(l ?? []), creado].sort((a, b) => a.orden - b.orden));
+      this.sorteoId.set(creado.id);
+      this.toasts.success(`Sorteo «${creado.nombre}» creado`);
+    } catch (e) {
+      this.toasts.error(errText(e, 'No se pudo crear el sorteo.'));
+    } finally {
+      this.selector()?.finCrear();
+    }
   }
 
   async cargar(conConfig = true): Promise<void> {
