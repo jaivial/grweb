@@ -133,6 +133,7 @@ func (s *Svc) registerHorario() {
 			}
 			o.Body.Publicado = true
 			o.Body.Version = sn.Numero
+			links, sn = s.conOficiales(ctx, in.CID, in.Mesa, links, sn)
 			o.Body.Asignaciones = asignacionesDeHorario(meet, filas, links, sn, leerNiveles(raw), in.Mesa)
 			return o, nil
 		})
