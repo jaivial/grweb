@@ -2,6 +2,7 @@
 -- Blue/green overlap: the previous release inserts participants and results without sorteo_id. Fill it with the first
 -- sorteo of the competition (creating «Sorteo 1» if missing) so its writes stay visible to the new release, which
 -- filters by sorteo_id. The new release always sets sorteo_id itself, so the trigger only acts on NULL.
+-- +goose StatementBegin
 CREATE FUNCTION sorteo_por_defecto() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.sorteo_id IS NULL THEN
@@ -16,6 +17,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END $$;
+-- +goose StatementEnd
 
 CREATE TRIGGER sorteo_participantes_por_defecto BEFORE INSERT ON sorteo_participantes
     FOR EACH ROW EXECUTE FUNCTION sorteo_por_defecto();
