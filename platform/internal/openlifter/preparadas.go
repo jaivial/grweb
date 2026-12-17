@@ -364,6 +364,7 @@ func (s *Svc) registerPreparadas() {
 				s.a.Log.Warn("horarios publicados", "err", err)
 				m.Horario = Horario{Aviso: "No se pudieron leer los horarios: se mantienen el día, la plataforma y el flight de la inscripción."}
 			} else {
+				links, sn = s.conOficiales(ctx, in.CID, in.Mesa, links, sn)
 				m.Horario = asignarHorario(m.Meet, m.Entradas, links, sn, niv, in.Mesa)
 			}
 			s.a.Log.Info("openlifter.meet_abierto", "mesa", in.Mesa, "entradas", len(m.Entradas), "horario", m.Horario.Publicado, "asignadas", m.Horario.Asignadas)

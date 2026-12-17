@@ -45,6 +45,7 @@ type Svc struct {
 	athletes *svcclient.Client
 	live     *svcclient.Client
 	schedule *svcclient.Client
+	ai       *svcclient.Client
 	idMu     sync.Mutex
 	ids      map[uuid.UUID]idCache
 }
@@ -69,10 +70,13 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	s.athletes = svcclient.New(config.Str("UPSTREAM_ATHLETES", "http://athletes:8080"), "openlifter", "athletes", a.Cfg.InternalToken)
 	s.live = svcclient.New(config.Str("UPSTREAM_LIVE", "http://live:8080"), "openlifter", "live", a.Cfg.InternalToken)
 	s.schedule = svcclient.New(config.Str("UPSTREAM_SCHEDULE", "http://schedule:8080"), "openlifter", "schedule", a.Cfg.InternalToken)
+	s.ai = svcclient.New(config.Str("UPSTREAM_AI", "http://ai:8080"), "openlifter", "ai", a.Cfg.InternalToken)
+	s.ai.HTTP = &http.Client{Timeout: 35 * time.Second}
 	s.register()
 	s.registerPadron()
 	s.registerPreparadas()
 	s.registerHorario()
+	a.Go(s.trabajadorOficiales)
 	return nil
 }
 
@@ -352,7 +356,7 @@ func rematch(ctx context.Context, tx pgx.Tx, cid uuid.UUID, mesa string, filas [
 			if f.AtletaID != nil {
 				fijos[*f.AtletaID] = true
 			}
-		case "ignorado":
+		case "ignorado", "padron":
 		default:
 			if f.Datos.Name != "" {
 				d := f.Datos
@@ -369,7 +373,7 @@ func rematch(ctx context.Context, tx pgx.Tx, cid uuid.UUID, mesa string, filas [
 	cambiados := map[int]bool{}
 	var cambios []*fila
 	for _, f := range filas {
-		if f.Vinculo == "confirmado" || f.Vinculo == "ignorado" {
+		if f.Vinculo == "confirmado" || f.Vinculo == "ignorado" || f.Vinculo == "padron" {
 			continue
 		}
 		r, ok := res[f.EntryID]
