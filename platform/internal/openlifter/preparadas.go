@@ -213,8 +213,15 @@ func asignarHorario(meet map[string]any, entradas []map[string]any, links map[in
 			}
 			d = diaFecha[s.fecha]
 		}
-		flight := flightDe(letras[d])
-		letras[d]++
+		// one flight per official group of the session (_grupo, set by gruposOficiales; 1 when unknown)
+		ng := 1
+		for _, e := range s.ats {
+			if g, _ := e["_grupo"].(int); g > ng {
+				ng = g
+			}
+		}
+		base := letras[d]
+		letras[d] += ng
 		h.Sesiones++
 		for i, e := range s.ats {
 			id, _ := entryID(e)
@@ -222,7 +229,11 @@ func asignarHorario(meet map[string]any, entradas []map[string]any, links map[in
 			if juzgada(e) {
 				continue
 			}
-			e["day"], e["platform"], e["flight"], e["lot"] = d, 1, flight, s.lotes[i]
+			g, _ := e["_grupo"].(int)
+			if g < 1 {
+				g = 1
+			}
+			e["day"], e["platform"], e["flight"], e["lot"] = d, 1, flightDe(base+g-1), s.lotes[i]
 			h.Asignadas++
 		}
 	}
@@ -365,7 +376,22 @@ func (s *Svc) registerPreparadas() {
 				m.Horario = Horario{Aviso: "No se pudieron leer los horarios: se mantienen el día, la plataforma y el flight de la inscripción."}
 			} else {
 				links, sn = s.conOficiales(ctx, in.CID, in.Mesa, links, sn)
+				nombres := map[int]string{}
+				for _, e := range m.Entradas {
+					if id, ok := entryID(e); ok {
+						nombres[id], _ = e["name"].(string)
+					}
+				}
+				grupos := s.gruposOficiales(ctx, in.CID, in.Mesa, niv, nombres)
+				for _, e := range m.Entradas {
+					if id, ok := entryID(e); ok && grupos[id] > 0 {
+						e["_grupo"] = grupos[id]
+					}
+				}
 				m.Horario = asignarHorario(m.Meet, m.Entradas, links, sn, niv, in.Mesa)
+				for _, e := range m.Entradas {
+					delete(e, "_grupo")
+				}
 			}
 			s.a.Log.Info("openlifter.meet_abierto", "mesa", in.Mesa, "entradas", len(m.Entradas), "horario", m.Horario.Publicado, "asignadas", m.Horario.Asignadas)
 			return o, nil

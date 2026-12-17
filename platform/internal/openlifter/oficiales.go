@@ -333,3 +333,41 @@ func (s *Svc) trabajadorOficiales(ctx context.Context) {
 		}
 	}
 }
+
+// gruposOficiales: the official group (1, 2…) of each desk entry, by its name among the official rows of the desk's
+// levels (an entry matched by hand or by the AI uses its stored official row). Each group is a flight.
+func (s *Svc) gruposOficiales(ctx context.Context, cid uuid.UUID, mesa string, niv niveles, nombres map[int]string) map[int]int {
+	out := map[int]int{}
+	nivs := nivelesMesa(niv, mesa)
+	if len(nivs) == 0 {
+		return out
+	}
+	ofs, err := s.oficialesDe(ctx, cid, nivs)
+	if err != nil || len(ofs) == 0 {
+		return out
+	}
+	porClave := map[string][]int{}
+	porID := map[uuid.UUID]int{}
+	for _, o := range ofs {
+		porClave[clave(o.Nombre)] = append(porClave[clave(o.Nombre)], o.Grupo)
+		porID[o.ID] = o.Grupo
+	}
+	for id, n := range nombres {
+		if gs := porClave[clave(n)]; len(gs) == 1 {
+			out[id] = gs[0]
+		}
+	}
+	rows, err := s.a.DB.Query(ctx, `SELECT entry_id, oficial_id FROM entradas_oficiales WHERE competition_id = $1 AND mesa = $2 AND oficial_id IS NOT NULL`, cid, mesa)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		var oid uuid.UUID
+		if rows.Scan(&id, &oid) == nil && porID[oid] > 0 {
+			out[id] = porID[oid]
+		}
+	}
+	return out
+}
