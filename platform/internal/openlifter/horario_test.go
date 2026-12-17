@@ -21,7 +21,7 @@ func TestAsignacionesDeHorario(t *testing.T) {
 		diaAep2("2026-12-18", 9, ana, 1),
 	}}
 	meet := map[string]any{"date": "2026-12-18", "lengthDays": float64(2)}
-	got := asignacionesDeHorario(meet, filas, links, sn, niveles{1: "aep2", 2: "aep2"}, "aep2 · AEP 2 - GR STRENGTH CUP II · 2026-12-18")
+	got := asignacionesDeHorario(meet, filas, links, sn, niveles{1: "aep2", 2: "aep2"}, "aep2 · AEP 2 - GR STRENGTH CUP II · 2026-12-18", nil)
 
 	quiero := map[int]asignacionHorario{
 		1: {EntryID: 1, Day: 1, Platform: 1, Flight: "A", Lot: 1},
@@ -40,7 +40,7 @@ func TestAsignacionesDeHorario(t *testing.T) {
 func TestAsignacionesDeHorarioSinHorario(t *testing.T) {
 	ana := uuid.New()
 	filas := []*fila{{EntryID: 1, AtletaID: &ana, Vinculo: "auto", Datos: Entrada{Name: "Ana"}}}
-	if got := asignacionesDeHorario(map[string]any{"date": "2026-12-18", "lengthDays": float64(1)}, filas, map[int]uuid.UUID{1: ana}, nil, niveles{1: "aep2"}, ""); len(got) != 0 {
+	if got := asignacionesDeHorario(map[string]any{"date": "2026-12-18", "lengthDays": float64(1)}, filas, map[int]uuid.UUID{1: ana}, nil, niveles{1: "aep2"}, "", nil); len(got) != 0 {
 		t.Errorf("sin horario publicado no hay asignaciones: %v", got)
 	}
 }

@@ -41,10 +41,13 @@ type asignacionHorario struct {
 // asignacionesDeHorario: the schedule as OpenLifter accepts it. asignarHorario does the work on the entry maps (the
 // same one «Competiciones preparadas» uses when opening a meet), so the opening and the live sync never disagree.
 // A judged entry keeps the day and flight it has (its session is not changed any more).
-func asignacionesDeHorario(meet map[string]any, filas []*fila, links map[int]uuid.UUID, sn *horarioPublicado, niv niveles, mesa string) []asignacionHorario {
+func asignacionesDeHorario(meet map[string]any, filas []*fila, links map[int]uuid.UUID, sn *horarioPublicado, niv niveles, mesa string, grupos map[int]int) []asignacionHorario {
 	entradas := make([]map[string]any, 0, len(filas))
 	for _, f := range filas {
 		e := map[string]any{"id": float64(f.EntryID)}
+		if g := grupos[f.EntryID]; g > 0 {
+			e["_grupo"] = g
+		}
 		if juzgadaFila(f) {
 			e["squatStatus"] = []any{float64(1)}
 		}
@@ -134,7 +137,12 @@ func (s *Svc) registerHorario() {
 			o.Body.Publicado = true
 			o.Body.Version = sn.Numero
 			links, sn = s.conOficiales(ctx, in.CID, in.Mesa, links, sn)
-			o.Body.Asignaciones = asignacionesDeHorario(meet, filas, links, sn, leerNiveles(raw), in.Mesa)
+			nombres := map[int]string{}
+			for _, f := range filas {
+				nombres[f.EntryID] = f.Datos.Name
+			}
+			grupos := s.gruposOficiales(ctx, in.CID, in.Mesa, leerNiveles(raw), nombres)
+			o.Body.Asignaciones = asignacionesDeHorario(meet, filas, links, sn, leerNiveles(raw), in.Mesa, grupos)
 			return o, nil
 		})
 }
