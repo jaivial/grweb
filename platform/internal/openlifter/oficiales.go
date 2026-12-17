@@ -43,6 +43,8 @@ func nivelesMesa(niv niveles, mesa string) []string {
 	if len(out) == 0 {
 		if n := nivelMesa(mesa); n != "" {
 			out = append(out, n)
+		} else {
+			out = []string{"aep2", "aep3"} // a desk with every level (one meet for the whole competition)
 		}
 	}
 	return out

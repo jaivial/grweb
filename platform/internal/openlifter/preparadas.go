@@ -31,6 +31,8 @@ type MeetResumen struct {
 	// Predeterminada: the desk opens this meet by itself after signing in.
 	Predeterminada bool              `json:"predeterminada"`
 	Niveles        map[string]string `json:"niveles,omitempty" doc:"Nivel AEP de cada día de OpenLifter (\"1\": \"aep2\")"`
+	// Reinicio: a browser that opened this meet before this instant replaces its copy with the server's.
+	Reinicio time.Time `json:"reinicio"`
 }
 
 // Horario says what the published schedule gave to the meet.
@@ -265,7 +267,7 @@ func (s *Svc) registerPreparadas() {
 			if _, err := operar(ctx, in.CID); err != nil {
 				return nil, err
 			}
-			rows, err := s.a.DB.Query(ctx, `SELECT m.mesa, COALESCE(m.meet->>'name', ''), COALESCE(m.meet->>'date', ''), m.updated_at, m.predeterminada, m.niveles, jsonb_array_length(m.entradas),
+			rows, err := s.a.DB.Query(ctx, `SELECT m.mesa, COALESCE(m.meet->>'name', ''), COALESCE(m.meet->>'date', ''), m.updated_at, m.predeterminada, m.niveles, m.reinicio, jsonb_array_length(m.entradas),
 				(SELECT count(*) FROM entradas e WHERE e.competition_id = m.competition_id AND e.mesa = m.mesa AND e.datos ? 'id'),
 				(SELECT count(*) FROM entradas e WHERE e.competition_id = m.competition_id AND e.mesa = m.mesa AND e.datos ? 'id' AND e.atleta_id IS NOT NULL AND e.vinculo IN ('auto', 'confirmado'))
 				FROM meets m WHERE m.competition_id = $1 ORDER BY m.predeterminada DESC, 3, 1`, in.CID)
@@ -279,7 +281,7 @@ func (s *Svc) registerPreparadas() {
 				var m MeetResumen
 				var preparadas, sincronizadas int
 				var raw map[string]string
-				if err := rows.Scan(&m.Mesa, &m.Nombre, &m.Fecha, &m.Actualizado, &m.Predeterminada, &raw, &preparadas, &sincronizadas, &m.Vinculados); err != nil {
+				if err := rows.Scan(&m.Mesa, &m.Nombre, &m.Fecha, &m.Actualizado, &m.Predeterminada, &raw, &m.Reinicio, &preparadas, &sincronizadas, &m.Vinculados); err != nil {
 					return nil, err
 				}
 				if len(raw) > 0 {
