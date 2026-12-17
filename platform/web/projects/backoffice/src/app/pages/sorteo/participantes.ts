@@ -119,7 +119,7 @@ const esBoleto = (nombre: string): boolean => /^\d{4}$/.test(nombre);
           <button type="button" grButton variant="ghost" [disabled]="inyectando()" (click)="cerrarInyectar()">Cancelar</button>
           @if (previo(); as p) {
             @if (p.nuevos.length) {
-              <button type="button" grButton variant="primary" [loading]="inyectando()" (click)="inyectar()">Añadir {{ p.nuevos.length === 1 ? 'el número nuevo' : 'solo los ' + p.nuevos.length + ' nuevos' }}</button>
+              <button type="button" grButton variant="primary" [loading]="inyectando()" (click)="inyectar()">{{ p.existentes.length ? (p.nuevos.length === 1 ? 'Añadir solo el nuevo' : 'Añadir solo los ' + p.nuevos.length + ' nuevos') : (p.nuevos.length === 1 ? 'Añadir 1 boleto' : 'Añadir ' + p.nuevos.length + ' boletos') }}</button>
             }
           }
         }

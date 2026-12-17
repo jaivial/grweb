@@ -14,7 +14,7 @@ const detalle = (s: SorteoItem): string =>
 
 /**
  * Sorteo (workspace) selector, in the style of the shell's workspace switcher: on desktop a dropdown under the
- * control, on phones and tablets (< 1024 px) a bottom sheet. «Nuevo sorteo» creates one and selects it.
+ * control, on phones and tablets (< 1280 px) a bottom sheet. «Nuevo sorteo» creates one and selects it.
  */
 @Component({
   selector: 'bo-sorteo-selector',
@@ -36,11 +36,11 @@ const detalle = (s: SorteoItem): string =>
     </button>
 
     @if (abierto()) {
-      <div class="absolute top-full left-0 z-40 mt-2 hidden w-[320px] flex-col rounded-md border border-line-strong bg-bg-raised p-1 shadow-card lg:flex" role="listbox" aria-label="Sorteos">
+      <div class="absolute top-full left-0 z-40 mt-2 hidden w-[320px] flex-col rounded-md border border-line-strong bg-bg-raised p-1 shadow-card xl:flex" role="listbox" aria-label="Sorteos">
         <ng-container *ngTemplateOutlet="opciones; context: { $implicit: false }" />
       </div>
     }
-    <div class="lg:hidden">
+    <div class="xl:hidden">
       <bo-hoja [abierto]="abierto()" titulo="Sorteo" (cerrar)="cerrar()">
         <ng-container *ngTemplateOutlet="opciones; context: { $implicit: true }" />
       </bo-hoja>

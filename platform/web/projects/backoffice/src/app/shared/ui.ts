@@ -240,7 +240,7 @@ export class BoTabBar {
 }
 
 /**
- * Bottom sheet on phones and tablets (< 1024 px) and centered modal on desktop. Modal dialog: aria-modal, focus
+ * Bottom sheet on phones and tablets (< 1280 px) and centered modal on desktop. Modal dialog: aria-modal, focus
  * trapped, Escape and a click on the veil close it, the page does not scroll behind it and the focus goes back to
  * whoever opened it. `<bo-hoja [abierto]="x()" titulo="…" (cerrar)="x.set(false)">…<div hojaAcciones>…</div></bo-hoja>`
  */
@@ -258,11 +258,11 @@ export class BoTabBar {
   `,
   template: `
     @if (abierto()) {
-      <div class="fixed inset-0 z-[70] flex items-end justify-center lg:items-center lg:p-4">
+      <div class="fixed inset-0 z-[70] flex items-end justify-center xl:items-center xl:p-4">
         <div class="bo-hoja-velo fixed inset-0 bg-black/60" (click)="cerrar.emit()"></div>
-        <div class="bo-hoja-panel relative flex max-h-[90dvh] w-full flex-col rounded-t-2xl border border-line-strong bg-bg-card shadow-card lg:max-w-[520px] lg:rounded-xl"
+        <div class="bo-hoja-panel relative flex max-h-[90dvh] w-full flex-col rounded-t-2xl border border-line-strong bg-bg-card shadow-card xl:max-w-[520px] xl:rounded-xl"
           role="dialog" aria-modal="true" [attr.aria-labelledby]="tituloId" cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
-          <span class="mx-auto mt-2 h-1 w-10 shrink-0 rounded-pill bg-line-strong lg:hidden" aria-hidden="true"></span>
+          <span class="mx-auto mt-2 h-1 w-10 shrink-0 rounded-pill bg-line-strong xl:hidden" aria-hidden="true"></span>
           <header class="flex items-center justify-between gap-3 px-5 py-4">
             <h2 [id]="tituloId" class="text-ui-h5">{{ titulo() }}</h2>
             <button type="button" class="-m-1 rounded-xs p-1 text-text-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)]" aria-label="Cerrar" (click)="cerrar.emit()"><gr-icon name="x" [size]="18" /></button>
