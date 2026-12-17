@@ -111,5 +111,7 @@ spec:
         - podSelector: { matchLabels: { grcup.dev/servicio: audit } }
         # BIZ-211: athletes asks which AEP roll row is the person of a request.
         - podSelector: { matchLabels: { grcup.dev/servicio: athletes } }
+        # openlifter asks which official AEP session row is a desk entry without athlete.
+        - podSelector: { matchLabels: { grcup.dev/servicio: openlifter } }
       ports:
         - { port: 8080, protocol: TCP }
