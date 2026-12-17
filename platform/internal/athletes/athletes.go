@@ -181,6 +181,7 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 			return nil
 		}, Log: a.Log}).Run)
 	a.Go(s.avisosSalida)
+	a.Go(s.recordatoriosHorario)
 	a.Go(s.purgaSolicitudes)
 	a.Go(s.programador)
 	return nil
