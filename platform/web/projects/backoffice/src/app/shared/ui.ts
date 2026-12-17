@@ -1,11 +1,12 @@
 import { A11yModule } from '@angular/cdk/a11y';
+import { DOCUMENT } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { AfterContentChecked, AfterViewChecked, ChangeDetectionStrategy, Component, Directive, ElementRef, Injectable, computed, inject, input, model, output, signal, viewChild } from '@angular/core';
+import { AfterContentChecked, AfterViewChecked, ChangeDetectionStrategy, Component, Directive, ElementRef, Injectable, computed, effect, inject, input, model, output, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs/operators';
 import { firstValueFrom } from 'rxjs';
-import { GrBadge, GrButton, GrIcon, GrIconButton, GrSelect, sinTimeout, type GrTone } from '@grcup/ui';
+import { GrBadge, GrButton, GrIcon, GrIconButton, GrInput, GrSelect, sinTimeout, type GrTone } from '@grcup/ui';
 import { Competitions } from '../core/competitions';
 import { problemOf } from '../core/api';
 
@@ -236,6 +237,117 @@ export class BoTabBar {
   protected readonly etiqueta = etiquetaTab;
   protected readonly claseSelector = computed(() => (this.desde() === 'lg' ? 'w-full lg:hidden' : 'w-full md:hidden'));
   protected readonly claseFila = computed(() => (this.alwaysTabs() ? 'grid auto-cols-fr grid-flow-col ' : 'hidden ') + (this.desde() === 'lg' ? 'lg:flex' : 'md:flex'));
+}
+
+/**
+ * Bottom sheet on phones and tablets (< 1024 px) and centered modal on desktop. Modal dialog: aria-modal, focus
+ * trapped, Escape and a click on the veil close it, the page does not scroll behind it and the focus goes back to
+ * whoever opened it. `<bo-hoja [abierto]="x()" titulo="…" (cerrar)="x.set(false)">…<div hojaAcciones>…</div></bo-hoja>`
+ */
+@Component({
+  selector: 'bo-hoja',
+  imports: [A11yModule, GrIcon],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'onEscape()' },
+  styles: `
+    .bo-hoja-velo { animation: bo-hoja-velo 0.2s ease-out both; }
+    .bo-hoja-panel { animation: bo-hoja-sube 0.3s cubic-bezier(0.32, 0.72, 0, 1) both; }
+    @keyframes bo-hoja-velo { from { opacity: 0; } }
+    @keyframes bo-hoja-sube { from { transform: translateY(100%); } }
+    @media (prefers-reduced-motion: reduce) { .bo-hoja-panel, .bo-hoja-velo { animation: none; } }
+  `,
+  template: `
+    @if (abierto()) {
+      <div class="fixed inset-0 z-[70] flex items-end justify-center lg:items-center lg:p-4">
+        <div class="bo-hoja-velo fixed inset-0 bg-black/60" (click)="cerrar.emit()"></div>
+        <div class="bo-hoja-panel relative flex max-h-[90dvh] w-full flex-col rounded-t-2xl border border-line-strong bg-bg-card shadow-card lg:max-w-[520px] lg:rounded-xl"
+          role="dialog" aria-modal="true" [attr.aria-labelledby]="tituloId" cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+          <span class="mx-auto mt-2 h-1 w-10 shrink-0 rounded-pill bg-line-strong lg:hidden" aria-hidden="true"></span>
+          <header class="flex items-center justify-between gap-3 px-5 py-4">
+            <h2 [id]="tituloId" class="text-ui-h5">{{ titulo() }}</h2>
+            <button type="button" class="-m-1 rounded-xs p-1 text-text-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)]" aria-label="Cerrar" (click)="cerrar.emit()"><gr-icon name="x" [size]="18" /></button>
+          </header>
+          <div class="min-h-0 flex-1 overflow-y-auto px-5 pb-4"><ng-content /></div>
+          <footer class="flex flex-wrap justify-end gap-2 border-t border-line-subtle px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]"><ng-content select="[hojaAcciones]" /></footer>
+        </div>
+      </div>
+    }
+  `,
+})
+export class BoHoja {
+  private readonly doc = inject(DOCUMENT);
+  readonly abierto = input(false);
+  readonly titulo = input('');
+  readonly cerrar = output<void>();
+  protected readonly tituloId = 'bo-hoja-' + Math.random().toString(36).slice(2, 8);
+  private previo: HTMLElement | null = null;
+
+  constructor() {
+    effect(() => {
+      const abierto = this.abierto();
+      untracked(() => this.estado(abierto));
+    });
+  }
+
+  private estado(abierto: boolean): void {
+    if (abierto) {
+      this.previo = this.doc.activeElement as HTMLElement | null;
+      this.doc.body.style.overflow = 'hidden';
+    } else {
+      this.doc.body.style.overflow = '';
+      this.previo?.focus?.({ preventScroll: true });
+      this.previo = null;
+    }
+  }
+
+  protected onEscape(): void {
+    if (this.abierto()) this.cerrar.emit();
+  }
+}
+
+/**
+ * Counter: − / + around an editable number field (the field can be typed into, it is clamped on blur), 44 px targets.
+ * `<bo-counter label="Número inicial" [(value)]="inicio" [min]="0" [max]="9999" />`
+ */
+@Component({
+  selector: 'bo-counter',
+  imports: [GrIcon, GrInput],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex items-center gap-1' },
+  template: `
+    <button type="button" class="flex size-11 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-bg-field text-text-secondary hover:text-text-primary focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)] disabled:opacity-40"
+      [attr.aria-label]="'Bajar ' + label()" [disabled]="disabled() || value() <= min()" (click)="paso(-1)"><gr-icon name="minus" [size]="16" /></button>
+    <input #campo grInput type="text" inputmode="numeric" autocomplete="off" class="w-24 text-center font-mono" [attr.aria-label]="label()"
+      [value]="value()" [disabled]="disabled()" (input)="escribir($event)" (blur)="normalizar()" />
+    <button type="button" class="flex size-11 shrink-0 items-center justify-center rounded-sm border border-line-strong bg-bg-field text-text-secondary hover:text-text-primary focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_rgb(230_96_107/0.9)] disabled:opacity-40"
+      [attr.aria-label]="'Subir ' + label()" [disabled]="disabled() || value() >= max()" (click)="paso(1)"><gr-icon name="plus" [size]="16" /></button>
+  `,
+})
+export class BoCounter {
+  readonly value = model.required<number>();
+  readonly min = input(0);
+  readonly max = input(9999);
+  readonly label = input('');
+  readonly disabled = input(false);
+  private readonly campo = viewChild<ElementRef<HTMLInputElement>>('campo');
+
+  protected paso(d: number): void {
+    this.value.set(Math.min(this.max(), Math.max(this.min(), this.value() + d)));
+  }
+
+  /** While typing only digits are kept; an empty field keeps the last value until blur (so it can be rewritten). */
+  protected escribir(ev: Event): void {
+    const el = ev.target as HTMLInputElement;
+    const digitos = el.value.replace(/\D/g, '').slice(0, 4);
+    if (el.value !== digitos) el.value = digitos;
+    if (digitos) this.value.set(Math.min(this.max(), Math.max(this.min(), Number(digitos))));
+  }
+
+  /** Leaving the field writes back the clamped value, so the field never keeps a number out of range. */
+  protected normalizar(): void {
+    const el = this.campo()?.nativeElement;
+    if (el) el.value = String(this.value());
+  }
 }
 
 /** Switch (Figma «BO / Toggle»), 44 px touch target. */

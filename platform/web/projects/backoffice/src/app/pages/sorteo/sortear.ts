@@ -124,9 +124,9 @@ function recortarTexto(ctx: CanvasRenderingContext2D, texto: string, maxWidth: n
         }
 
         <section class="rounded-lg border border-line-subtle bg-bg-card p-4 sm:p-6">
-          <h2 class="text-ui-h5">Historial de sorteos</h2>
+          <h2 class="text-ui-h5">Ganadores de este sorteo</h2>
           @if (!hs.length) {
-            <gr-empty icon="gift" title="Aún no se ha realizado ningún sorteo" class="mt-2" />
+            <gr-empty icon="gift" title="Aún no hay ganadores en este sorteo" class="mt-2" />
           } @else {
             <ul class="mt-4 flex flex-col divide-y divide-line-subtle">
               @for (x of hs; track x.id) {
@@ -173,6 +173,7 @@ function recortarTexto(ctx: CanvasRenderingContext2D, texto: string, maxWidth: n
 })
 export class SorteoSortear {
   readonly cid = input.required<string>();
+  readonly sorteoId = input.required<string>();
   readonly irParticipantes = output<void>();
 
   private readonly api = inject(SorteoApi);
@@ -260,6 +261,7 @@ export class SorteoSortear {
     });
     effect(() => {
       const cid = this.cid();
+      const sid = this.sorteoId();
       untracked(() => {
         clearTimeout(this.timer);
         this.giro?.cancel();
@@ -268,11 +270,13 @@ export class SorteoSortear {
         this.resultado.set(null);
         this.modal.set(false);
         this.errorSorteo.set(null);
-        if (cid) void this.cargar();
+        if (cid && sid) void this.cargar();
       });
     });
     const sub = this.realtime.events.subscribe((e) => {
-      if (e.tipo === 'sorteo.participantes_actualizados' || e.tipo === 'sorteo.realizado') this.programarRefresco();
+      if (e.tipo !== 'sorteo.participantes_actualizados' && e.tipo !== 'sorteo.realizado') return;
+      if (!esteSorteo(e.datos, this.sorteoId())) return;
+      this.programarRefresco();
     });
     const resync = this.realtime.resync.subscribe(() => this.programarRefresco());
     inject(DestroyRef).onDestroy(() => {
@@ -286,15 +290,16 @@ export class SorteoSortear {
 
   protected async cargar(silencioso = false): Promise<void> {
     const cid = this.cid();
-    if (!cid) return;
+    const sid = this.sorteoId();
+    if (!cid || !sid) return;
     const carga = ++this.carga;
     if (!silencioso) {
       this.participantes.set(undefined);
       this.historial.set(undefined);
     }
     try {
-      const [ps, hs] = await Promise.all([this.api.muestra(cid, MAX_SECTORES), this.api.historial(cid)]);
-      if (this.destruido || cid !== this.cid() || carga !== this.carga) return;
+      const [ps, hs] = await Promise.all([this.api.muestra(cid, sid, MAX_SECTORES), this.api.historial(cid, sid)]);
+      if (this.destruido || cid !== this.cid() || sid !== this.sorteoId() || carga !== this.carga) return;
       this.participantes.set(ps);
       this.historial.set(hs);
       if (!this.animando() && !this.sorteoEnCurso() && !this.resultado()) {
@@ -308,7 +313,7 @@ export class SorteoSortear {
         }, { injector: this.injector });
       }
     } catch {
-      if (!silencioso && !this.destruido && cid === this.cid() && carga === this.carga) {
+      if (!silencioso && !this.destruido && cid === this.cid() && sid === this.sorteoId() && carga === this.carga) {
         this.participantes.set(null);
         this.historial.set(null);
       }
@@ -323,8 +328,9 @@ export class SorteoSortear {
   protected async realizar(): Promise<void> {
     if (!this.puedeSortear() || this.sorteoEnCurso() || this.animando()) return;
     const cid = this.cid();
+    const sid = this.sorteoId();
     const ps = this.participantes();
-    if (!cid || !ps?.total) return;
+    if (!cid || !sid || !ps?.total) return;
     this.modal.set(false);
     this.resultado.set(null);
     this.errorSorteo.set(null);
@@ -332,14 +338,14 @@ export class SorteoSortear {
     this.sorteoEnCurso.set(true);
     let res: ResultadoSorteo;
     try {
-      res = await this.api.realizarSorteo(cid);
+      res = await this.api.realizarSorteo(cid, sid);
     } catch (e) {
-      if (this.destruido || cid !== this.cid()) return;
+      if (this.destruido || cid !== this.cid() || sid !== this.sorteoId()) return;
       this.sorteoEnCurso.set(false);
       this.errorSorteo.set(errText(e, 'No se pudo realizar el sorteo.'));
       return;
     }
-    if (this.destruido || cid !== this.cid()) return;
+    if (this.destruido || cid !== this.cid() || sid !== this.sorteoId()) return;
     this.historial.update((h) => (h ? [res, ...h.filter((x) => x.id !== res.id)].slice(0, 100) : h));
     const actuales = this.participantes() ?? ps;
     const ganador = { id: res.participanteId, nombre: res.participanteNombre };
@@ -355,7 +361,7 @@ export class SorteoSortear {
     if (!reducido() && canvas?.animate) {
       this.animando.set(true);
       this.dibujar();
-      if (!(await this.animarHasta(canvas, destino, paso)) || this.destruido || cid !== this.cid()) return;
+      if (!(await this.animarHasta(canvas, destino, paso)) || this.destruido || cid !== this.cid() || sid !== this.sorteoId()) return;
     }
     this.rotacion = destino;
     this.indiceGanador.set(idx);
@@ -615,4 +621,9 @@ export class SorteoSortear {
     this.modal.set(false);
     void this.realizar();
   }
+}
+
+function esteSorteo(datos: Record<string, unknown> | undefined, sid: string): boolean {
+  const id = datos?.['sorteoId'];
+  return typeof id === 'string' && id === sid;
 }

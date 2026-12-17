@@ -2,6 +2,16 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
+/** One draw (workspace) of the in-person raffle: its own participants and its own winners. */
+export interface SorteoItem {
+  id: string;
+  nombre: string;
+  orden: number;
+  createdAt: string;
+  totalParticipantes: number;
+  totalGanadores: number;
+}
+
 /** One person with a cash ticket in the in-person draw (raffle …/sorteo/participantes). */
 export interface ParticipanteSorteo {
   id: string;
@@ -24,7 +34,22 @@ export interface ListaParticipantes {
   total: number;
 }
 
-/** Sorteo presencial API (raffle service): participants and server-side uniform draw. */
+/** What injecting the range [inicio, fin] would do: the ticket numbers that already exist in the sorteo. */
+export interface PrevioInyeccion {
+  inicio: number;
+  fin: number;
+  total: number;
+  existentes: number[];
+  nuevos: number[];
+}
+
+/** The list after injecting, plus how many ticket numbers were added and how many already existed. */
+export interface ResultadoInyeccion extends ListaParticipantes {
+  insertados: number;
+  omitidos: number;
+}
+
+/** Sorteo presencial API (raffle service): sorteos (workspaces), participants and server-side uniform draw. */
 @Injectable({ providedIn: 'root' })
 export class SorteoApi {
   private readonly http = inject(HttpClient);
@@ -33,27 +58,43 @@ export class SorteoApi {
     return `/api/admin/competiciones/${cid}/sorteo`;
   }
 
-  async participantes(cid: string): Promise<ParticipanteSorteo[]> {
-    return (await firstValueFrom(this.http.get<ListaParticipantes>(`${this.b(cid)}/participantes`))).items ?? [];
+  async sorteos(cid: string): Promise<SorteoItem[]> {
+    return (await firstValueFrom(this.http.get<{ items: SorteoItem[] | null }>(`${this.b(cid)}/sorteos`))).items ?? [];
   }
 
-  muestra(cid: string, limite: number): Promise<ListaParticipantes> {
-    return firstValueFrom(this.http.get<ListaParticipantes>(`${this.b(cid)}/participantes`, { params: { limite } }));
+  crearSorteo(cid: string, nombre: string): Promise<SorteoItem> {
+    return firstValueFrom(this.http.post<SorteoItem>(`${this.b(cid)}/sorteos`, { nombre }));
   }
 
-  async anadirParticipante(cid: string, nombre: string): Promise<ParticipanteSorteo[]> {
-    return (await firstValueFrom(this.http.post<ListaParticipantes>(`${this.b(cid)}/participantes`, { nombre }))).items ?? [];
+  async participantes(cid: string, sid: string): Promise<ParticipanteSorteo[]> {
+    return (await firstValueFrom(this.http.get<ListaParticipantes>(`${this.b(cid)}/participantes`, { params: { sorteoId: sid } }))).items ?? [];
   }
 
-  async borrarParticipante(cid: string, id: string): Promise<ParticipanteSorteo[]> {
-    return (await firstValueFrom(this.http.delete<ListaParticipantes>(`${this.b(cid)}/participantes/${id}`))).items ?? this.participantes(cid);
+  muestra(cid: string, sid: string, limite: number): Promise<ListaParticipantes> {
+    return firstValueFrom(this.http.get<ListaParticipantes>(`${this.b(cid)}/participantes`, { params: { sorteoId: sid, limite } }));
   }
 
-  realizarSorteo(cid: string): Promise<ResultadoSorteo> {
-    return firstValueFrom(this.http.post<ResultadoSorteo>(`${this.b(cid)}/realizar`, {}));
+  async anadirParticipante(cid: string, sid: string, nombre: string): Promise<ParticipanteSorteo[]> {
+    return (await firstValueFrom(this.http.post<ListaParticipantes>(`${this.b(cid)}/participantes`, { nombre }, { params: { sorteoId: sid } }))).items ?? [];
   }
 
-  async historial(cid: string): Promise<ResultadoSorteo[]> {
-    return (await firstValueFrom(this.http.get<{ items: ResultadoSorteo[] | null }>(`${this.b(cid)}/historial`))).items ?? [];
+  async borrarParticipante(cid: string, sid: string, id: string): Promise<ParticipanteSorteo[]> {
+    return (await firstValueFrom(this.http.delete<ListaParticipantes>(`${this.b(cid)}/participantes/${id}`, { params: { sorteoId: sid } }))).items ?? this.participantes(cid, sid);
+  }
+
+  previaInyeccion(cid: string, sid: string, inicio: number, fin: number): Promise<PrevioInyeccion> {
+    return firstValueFrom(this.http.post<PrevioInyeccion>(`${this.b(cid)}/participantes/inyectar/previa`, { inicio, fin }, { params: { sorteoId: sid } }));
+  }
+
+  inyectar(cid: string, sid: string, inicio: number, fin: number): Promise<ResultadoInyeccion> {
+    return firstValueFrom(this.http.post<ResultadoInyeccion>(`${this.b(cid)}/participantes/inyectar`, { inicio, fin }, { params: { sorteoId: sid } }));
+  }
+
+  realizarSorteo(cid: string, sid: string): Promise<ResultadoSorteo> {
+    return firstValueFrom(this.http.post<ResultadoSorteo>(`${this.b(cid)}/realizar`, {}, { params: { sorteoId: sid } }));
+  }
+
+  async historial(cid: string, sid: string): Promise<ResultadoSorteo[]> {
+    return (await firstValueFrom(this.http.get<{ items: ResultadoSorteo[] | null }>(`${this.b(cid)}/historial`, { params: { sorteoId: sid } }))).items ?? [];
   }
 }

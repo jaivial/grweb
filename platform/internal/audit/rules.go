@@ -373,8 +373,12 @@ func resumen(e events.Event) string {
 			return "añadió un participante al sorteo"
 		case "baja":
 			return "borró un participante del sorteo"
+		case "inyeccion":
+			return fmt.Sprintf("inyectó %v números de boleto en el sorteo (%v ya existían)", d["insertados"], d["omitidos"])
 		}
 		return "actualizó los participantes del sorteo"
+	case "sorteo.sorteos_actualizados":
+		return "creó el sorteo «" + str(d["nombre"]) + "»"
 	case "sorteo.realizado":
 		return "realizó el sorteo: ganó «" + str(d["participanteNombre"]) + "»"
 	case "athletes.plaza_ofrecida":
