@@ -312,29 +312,25 @@ export class TarimaView {
   });
 
   /**
-   * «Siguientes»: lifting order computed in the client (ordenTarima), without the athlete shown on the tarima (while the
-   * judged attempt stays on screen, the athlete the server has on the tarima is the first one). The server's list is the
-   * fallback when the client order is empty or does not contain the server's athlete on the tarima (e.g. declared openers
-   * of the session that the ranking cells do not carry yet): the list never contradicts the card above.
+   * «Siguientes»: prefer the server's OpenLifter desk order (active flight only) whenever OpenLifter is driving the
+   * platform so other flights/groups in d.clasificacion never leak into the queue. Fall back to ordenTarima only when
+   * the server provides neither actual nor siguientes.
    */
   protected readonly siguientes = computed(() => {
     const d = this.directo();
-    const { numero, orden } = ordenTarima(d.clasificacion, d.movimiento);
     const a = d.actual;
-    const es = (t: { fila: Fila; sexo: string; categoria: string; numero: number }, x: EnPlataforma) =>
-      t.fila.nombre === x.nombre && t.sexo === x.sexo && t.categoria === x.categoria && t.numero === x.numero;
-    // The OpenLifter desk's order (lifters without a GR Cup profile included) is only in the server's list.
-    const mesa = !!a?.noRegistrado || d.siguientes.some((x) => x.noRegistrado);
-    if (!mesa && orden.length && (!a || orden.some((t) => es(t, a)))) {
-      const visto = this.mostrandoUltimo() ? undefined : a;
-      const lista = orden
-        .filter((t) => !visto || !es(t, visto))
-        .map((t) => ({ nombre: t.fila.nombre, club: t.fila.club, categoria: t.categoria, peso: t.peso, noRegistrado: false }))
-        .slice(0, 5);
-      return { numero, lista };
+    if (a || d.siguientes.length) {
+      const srv = this.mostrandoUltimo() && a ? [a, ...d.siguientes] : d.siguientes;
+      return {
+        numero: srv[0]?.numero ?? a?.numero ?? 0,
+        lista: srv.map((s) => ({ nombre: s.nombre, club: s.club, categoria: s.categoria, peso: s.peso, noRegistrado: s.noRegistrado })),
+      };
     }
-    const srv = this.mostrandoUltimo() && a ? [a, ...d.siguientes] : d.siguientes;
-    return { numero: srv[0]?.numero ?? 0, lista: srv.map((s) => ({ nombre: s.nombre, club: s.club, categoria: s.categoria, peso: s.peso, noRegistrado: s.noRegistrado })) };
+    const { numero, orden } = ordenTarima(d.clasificacion, d.movimiento);
+    const lista = orden
+      .map((t) => ({ nombre: t.fila.nombre, club: t.fila.club, categoria: t.categoria, peso: t.peso, noRegistrado: false }))
+      .slice(0, 5);
+    return { numero, lista };
   });
 
   protected readonly catSel = computed(() => {
