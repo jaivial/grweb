@@ -40,6 +40,7 @@ type Estado struct {
 	ReplayURL     string     `json:"replayUrl"`
 	StreamVisible bool       `json:"streamVisible" doc:"/en-directo muestra el vídeo"`
 	StreamHome    bool       `json:"streamHome" doc:"La home también muestra el vídeo mientras hay directo"`
+	TarimaVisible bool       `json:"tarimaVisible" doc:"/en-directo muestra la pestaña «En la tarima»"`
 	Pantalla      Pantalla   `json:"pantalla"`
 	PublicarAuto  bool       `json:"publicarAuto"`
 	PublicarAt    *time.Time `json:"publicarAt,omitempty" doc:"Publicación programada de los resultados"`
@@ -47,11 +48,11 @@ type Estado struct {
 	UpdatedAt     time.Time  `json:"updatedAt"`
 }
 
-const selEstado = `SELECT version, fase, sesion_id, movimiento, pausa, retraso_min, stream_url, replay_url, stream_visible, stream_home, pantalla, publicar_auto, publicar_at, turno_at, updated_at FROM estado WHERE competition_id = $1`
+const selEstado = `SELECT version, fase, sesion_id, movimiento, pausa, retraso_min, stream_url, replay_url, stream_visible, stream_home, tarima_visible, pantalla, publicar_auto, publicar_at, turno_at, updated_at FROM estado WHERE competition_id = $1`
 
 func scanEstado(r pgx.Row) (Estado, error) {
 	var e Estado
-	err := r.Scan(&e.Version, &e.Fase, &e.SesionID, &e.Movimiento, &e.Pausa, &e.RetrasoMin, &e.StreamURL, &e.ReplayURL, &e.StreamVisible, &e.StreamHome, &e.Pantalla, &e.PublicarAuto, &e.PublicarAt, &e.TurnoAt, &e.UpdatedAt)
+	err := r.Scan(&e.Version, &e.Fase, &e.SesionID, &e.Movimiento, &e.Pausa, &e.RetrasoMin, &e.StreamURL, &e.ReplayURL, &e.StreamVisible, &e.StreamHome, &e.TarimaVisible, &e.Pantalla, &e.PublicarAuto, &e.PublicarAt, &e.TurnoAt, &e.UpdatedAt)
 	return e, err
 }
 

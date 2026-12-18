@@ -68,6 +68,10 @@ const FASE: Record<string, { l: string; d: string }> = {
               <div class="flex-1"><p class="text-label-s">Mostrar el vídeo también en la home el día del evento</p><p class="text-body-xs text-text-tertiary">Mientras hay directo, la home enseña la emisión con un enlace a /en-directo.</p></div>
               <bo-toggle [(value)]="f.home" (changed)="tocar()" label="Mostrar el vídeo también en la home el día del evento" [disabled]="!puede() || !f.visible" />
             </div>
+            <div class="flex items-center gap-4 border-t border-line-subtle pt-4">
+              <div class="flex-1"><p class="text-label-s">Mostrar la pestaña «En la tarima» en /en-directo</p><p class="text-body-xs text-text-tertiary">Apagado: oculta «En la tarima» al público (tanto en móvil como en escritorio) si la mesa no se actualiza.</p></div>
+              <bo-toggle [(value)]="f.tarimaVisible" (changed)="tocar()" label="Mostrar la pestaña «En la tarima» en /en-directo" [disabled]="!puede()" />
+            </div>
             <gr-alert tone="info" title="Privacidad">Se incrusta con youtube-nocookie.com y sin reproducción automática con sonido: en directo empieza en silencio.</gr-alert>
             @if (!puede()) { <p class="text-body-xs text-text-tertiary">Cambiar la retransmisión requiere el permiso «directo.operar».</p> }
           </section>
@@ -98,7 +102,7 @@ export class RetransmisionPage {
   protected readonly mesa = signal<Mesa | null | undefined>(undefined);
   protected readonly guardando = signal(false);
   private readonly cambios = signal(0);
-  protected f = { streamUrl: '', replayUrl: '', visible: true, home: false };
+  protected f = { streamUrl: '', replayUrl: '', visible: true, home: false, tarimaVisible: true };
   // Mesa and Pantalla belong to the «mesa-directo» module (off while OpenLifter drives the live results)
   protected get tabs() {
     const mesa = moduloActivo(this.comps.current()?.modulos, 'mesa-directo');
@@ -135,7 +139,7 @@ export class RetransmisionPage {
   async cargar(): Promise<void> {
     try {
       const m = await this.api.mesa(this.cid());
-      this.f = { streamUrl: m.estado.streamUrl ?? '', replayUrl: m.estado.replayUrl ?? '', visible: m.estado.streamVisible ?? true, home: m.estado.streamHome ?? false };
+      this.f = { streamUrl: m.estado.streamUrl ?? '', replayUrl: m.estado.replayUrl ?? '', visible: m.estado.streamVisible ?? true, home: m.estado.streamHome ?? false, tarimaVisible: m.estado.tarimaVisible ?? true };
       this.mesa.set(m);
       this.tocar();
     } catch {
@@ -148,7 +152,7 @@ export class RetransmisionPage {
     if (!m || !this.valida()) return;
     this.guardando.set(true);
     try {
-      const r = await this.api.retransmision(this.cid(), m.estado.version, { streamUrl: this.f.streamUrl.trim(), replayUrl: this.f.replayUrl.trim(), visible: this.f.visible, home: this.f.visible && this.f.home });
+      const r = await this.api.retransmision(this.cid(), m.estado.version, { streamUrl: this.f.streamUrl.trim(), replayUrl: this.f.replayUrl.trim(), visible: this.f.visible, home: this.f.visible && this.f.home, tarimaVisible: this.f.tarimaVisible });
       this.mesa.set(r);
       this.toasts.success('Retransmisión guardada', this.f.visible && this.f.streamUrl ? '/en-directo ya muestra el vídeo.' : '/en-directo muestra la foto del pabellón.');
     } catch (e) {
