@@ -287,12 +287,13 @@ export class TarimaView {
   protected readonly kg = (v?: number | null) => kg(v, this.i18n.lang());
   protected readonly hora = hora;
   protected readonly cat = (c: string) => c.replace('-', '−');
-  protected readonly peso = (v: number) => pesoIntento(v, this.i18n.lang());
+  /** Peso del intento: una raya mientras la mesa no lo ha declarado (el evento SSE la rellena al hacerlo). */
+  protected readonly peso = (v: number) => (v > 0 ? pesoIntento(v, this.i18n.lang()) : '—');
 
-  /** After the verdict, the judged attempt stays on screen for 8 s (with its LIFT / NO LIFT chip). */
+  /** After the verdict, the judged attempt stays on screen for 2 s (with its LIFT / NO LIFT chip). */
   private readonly mostrandoUltimo = computed(() => {
     const u = this.directo().ultimo;
-    return !!u?.juzgadoAt && this.ahora() - new Date(u.juzgadoAt).getTime() < 8000;
+    return !!u?.juzgadoAt && this.ahora() - new Date(u.juzgadoAt).getTime() < 2000;
   });
   protected readonly enTarima = computed<EnPlataforma | undefined>(() => (this.mostrandoUltimo() ? this.directo().ultimo : this.directo().actual));
   protected readonly veredicto = computed(() => (this.mostrandoUltimo() ? this.directo().ultimo?.resultado : undefined));
@@ -373,7 +374,8 @@ export class TarimaView {
 
   constructor() {
     if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      const tick = setInterval(() => this.ahora.set(Date.now()), 1000);
+      // 500 ms: the 2 s of the verdict on screen end without an extra second of tick granularity.
+      const tick = setInterval(() => this.ahora.set(Date.now()), 500);
       inject(DestroyRef).onDestroy(() => clearInterval(tick));
     }
   }
