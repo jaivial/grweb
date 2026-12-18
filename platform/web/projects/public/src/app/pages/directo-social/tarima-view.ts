@@ -182,9 +182,8 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
               <p class="text-[12px] font-medium tracking-[0.08em] text-text-tertiary uppercase">{{ t().siguientes }}</p>
               @if (siguientes().numero) { <p class="mt-1 text-[12px] text-[#6b7280]">{{ t().mov[d.movimiento] }} · {{ t().intento[siguientes().numero] }} {{ t().intentoTxt }} · {{ t().porPeso }}</p> }
               <ul class="mt-2">
-                @for (s of siguientes().lista; track s.nombre + s.categoria + s.peso; let i = $index) {
+                @for (s of siguientes().lista; track s.nombre + s.categoria + s.peso) {
                   <li class="flex min-h-[60px] items-center gap-3 border-b border-line-subtle last:border-0">
-                    <span class="flex size-7 shrink-0 items-center justify-center rounded-pill border border-line-strong text-[12px] font-medium text-[#d1d5db]">{{ i + 1 }}</span>
                     <span class="flex min-w-0 flex-1 flex-col gap-0.5"><span class="truncate text-[15px] font-semibold">{{ s.nombre }}</span><span class="truncate text-[12px] text-text-tertiary">{{ s.noRegistrado ? t().noRegistrado : s.club || t().independiente }}@if (s.categoria) { · {{ cat(s.categoria) }} kg }</span></span>
                     <span class="font-mono text-[13px] whitespace-nowrap text-[#d1d5db]">{{ peso(s.peso) }}</span>
                   </li>
@@ -289,10 +288,10 @@ export class TarimaView {
   protected readonly cat = (c: string) => c.replace('-', '−');
   protected readonly peso = (v: number) => pesoIntento(v, this.i18n.lang());
 
-  /** After the verdict, the judged attempt stays on screen for 8 s (with its LIFT / NO LIFT chip). */
+  /** After the verdict, the judged attempt stays on screen for 2 s (with its LIFT / NO LIFT chip). */
   private readonly mostrandoUltimo = computed(() => {
     const u = this.directo().ultimo;
-    return !!u?.juzgadoAt && this.ahora() - new Date(u.juzgadoAt).getTime() < 8000;
+    return !!u?.juzgadoAt && this.ahora() - new Date(u.juzgadoAt).getTime() < 2000;
   });
   protected readonly enTarima = computed<EnPlataforma | undefined>(() => (this.mostrandoUltimo() ? this.directo().ultimo : this.directo().actual));
   protected readonly veredicto = computed(() => (this.mostrandoUltimo() ? this.directo().ultimo?.resultado : undefined));
@@ -369,7 +368,7 @@ export class TarimaView {
 
   constructor() {
     if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      const tick = setInterval(() => this.ahora.set(Date.now()), 1000);
+      const tick = setInterval(() => this.ahora.set(Date.now()), 250);
       inject(DestroyRef).onDestroy(() => clearInterval(tick));
     }
   }
