@@ -134,13 +134,17 @@ export class PanelSocial {
   protected readonly tab = computed<Pestana>(() => {
     const p = this.pedida() as Pestana | null;
     if (!p || !PESTANAS.includes(p)) return 'chat';
-    return p === 'tarima' && this.escritorio() ? 'chat' : p;
+    return p === 'tarima' && (this.escritorio() || this.directo()?.tarimaVisible === false) ? 'chat' : p;
   });
   protected readonly donar = signal(false);
   protected readonly jornadas = signal<Jornada[]>([]);
 
   private readonly pestanas: { v: Pestana }[] = [{ v: 'chat' }, { v: 'donantes' }, { v: 'porra' }, { v: 'tarima' }];
-  protected readonly visibles = computed(() => (this.escritorio() ? this.pestanas.filter((t) => t.v !== 'tarima') : this.pestanas));
+  protected readonly visibles = computed(() =>
+    this.escritorio() || this.directo()?.tarimaVisible === false
+      ? this.pestanas.filter((t) => t.v !== 'tarima')
+      : this.pestanas
+  );
 
   /** Today (Madrid): the day of the chat room and of the games. Moves at midnight (the store's watch, see the constructor). */
   protected readonly hoy = this.chat.hoy;

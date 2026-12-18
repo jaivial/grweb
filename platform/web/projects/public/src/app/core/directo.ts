@@ -21,7 +21,7 @@ export interface Fila {
 }
 export interface Categoria { clave: string; sexo: 'F' | 'M'; categoria: string; titulo: string; corto: string; atletas: number; completos: number; filas: Fila[] }
 export interface Directo {
-  fase: 'antes' | 'en_directo' | 'finalizado'; pausa: boolean; retrasoMin: number; streamUrl?: string; replayUrl?: string; streamHome?: boolean; espectadores: number;
+  fase: 'antes' | 'en_directo' | 'finalizado'; pausa: boolean; retrasoMin: number; streamUrl?: string; replayUrl?: string; streamHome?: boolean; tarimaVisible?: boolean; espectadores: number;
   sesion?: { hora: string; titulo: string }; movimiento: Mov; ronda: number; turnoAt?: string;
   actual?: EnPlataforma; ultimo?: EnPlataforma; siguientes: EnPlataforma[]; clasificacion: Categoria[];
   /** Empty `titulo`: the schedule is not public, only the start of the event travels (countdown). */
