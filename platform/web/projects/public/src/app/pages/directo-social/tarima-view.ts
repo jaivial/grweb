@@ -326,31 +326,26 @@ export class TarimaView {
   });
 
   /**
-   * «Siguientes»: lifting order computed in the client (ordenTarima), without the athlete shown on the tarima. The
-   * server's list is the fallback when the client order is empty or does not contain the server's athlete on the
-   * tarima (e.g. declared openers of the session that the ranking cells do not carry yet): the list never contradicts
-   * the card above — the athlete the card is showing is filtered out here too.
+   * «Siguientes»: the OpenLifter desk's order wins whenever the server has the current lifter or the queue — it is the
+   * truth on the ground, lifters without a GR Cup profile included, and scoped to the desk's flight so athletes of
+   * other flights/groups never leak in from the ranking. The client order (ordenTarima) is only the fallback when the
+   * server has neither. The athlete the card is showing is always filtered out: the list never contradicts the card.
    */
   protected readonly siguientes = computed(() => {
     const d = this.directo();
-    const { numero, orden } = ordenTarima(d.clasificacion, d.movimiento);
     const a = d.actual;
-    const es = (t: { fila: Fila; sexo: string; categoria: string; numero: number }, x: EnPlataforma) =>
-      t.fila.nombre === x.nombre && t.sexo === x.sexo && t.categoria === x.categoria && t.numero === x.numero;
-    // The OpenLifter desk's order (lifters without a GR Cup profile included) is only in the server's list.
-    const mesa = !!a?.noRegistrado || d.siguientes.some((x) => x.noRegistrado);
-    if (!mesa && orden.length && (!a || orden.some((t) => es(t, a)))) {
-      const visto = this.mostrandoUltimo() ? undefined : a;
-      const lista = orden
-        .filter((t) => !visto || !es(t, visto))
-        .map((t) => ({ nombre: t.fila.nombre, club: t.fila.club, categoria: t.categoria, peso: t.peso, noRegistrado: false }))
-        .slice(0, 5);
-      return { numero, lista };
-    }
     const foco = this.enTarima();
-    const srv = this.mostrandoUltimo() && a ? [a, ...d.siguientes] : d.siguientes;
-    const esFoco = (s: EnPlataforma) => !!foco && s.nombre === foco.nombre && s.categoria === foco.categoria && s.movimiento === foco.movimiento && s.numero === foco.numero;
-    return { numero: (foco ?? srv[0])?.numero ?? 0, lista: srv.filter((s) => !esFoco(s)).map((s) => ({ nombre: s.nombre, club: s.club, categoria: s.categoria, peso: s.peso, noRegistrado: s.noRegistrado })) };
+    if (a || d.siguientes.length) {
+      const srv = this.mostrandoUltimo() && a ? [a, ...d.siguientes] : d.siguientes;
+      const esFoco = (s: EnPlataforma) => !!foco && s.nombre === foco.nombre && s.categoria === foco.categoria && s.movimiento === foco.movimiento && s.numero === foco.numero;
+      return { numero: (foco ?? srv[0])?.numero ?? 0, lista: srv.filter((s) => !esFoco(s)).map((s) => ({ nombre: s.nombre, club: s.club, categoria: s.categoria, peso: s.peso, noRegistrado: s.noRegistrado })) };
+    }
+    // No desk order (no lifter current and no queue): the client computes the order from the ranking cells.
+    const { numero, orden } = ordenTarima(d.clasificacion, d.movimiento);
+    const lista = orden
+      .map((t) => ({ nombre: t.fila.nombre, club: t.fila.club, categoria: t.categoria, peso: t.peso, noRegistrado: false }))
+      .slice(0, 5);
+    return { numero, lista };
   });
 
   protected readonly catSel = computed(() => {
