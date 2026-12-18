@@ -963,9 +963,9 @@ export class PantallaPublicaPage {
   });
   private readonly reciente = computed(() => {
     const u = this.dir()?.ultimo;
-    return !!u?.juzgadoAt && this.ahora() - new Date(u.juzgadoAt).getTime() < 8000;
+    return !!u?.juzgadoAt && this.ahora() - new Date(u.juzgadoAt).getTime() < 2000;
   });
-  /** The judged attempt stays 8 s with its lights, then the next athlete. */
+  /** The judged attempt stays 2 s with its lights, then the next athlete. */
   protected readonly foco = computed<EnPlataforma | undefined>(() => (this.reciente() ? this.dir()?.ultimo : this.dir()?.actual));
   protected readonly luces = computed(() => [0, 1, 2].map((i) => (this.reciente() ? (this.dir()?.ultimo?.votos ?? '')[i] : '') ?? ''));
   protected readonly podio = computed<Categoria | undefined>(() => {
