@@ -167,7 +167,7 @@ const EVENTOS = ['directo.estado', 'directo.turno', 'directo.intento', 'directo.
 
           <div class="flex min-w-0 flex-col max-md:mt-6 lg:col-start-1 lg:row-start-2">
             <!-- desktop: the «Tarima» content stays under the player (the panel column is too narrow for it) -->
-            @if (d.fase === 'en_directo' && escritorio()) { <gr-tarima-view [directo]="d" [conexion]="conexion()" /> }
+            @if (d.fase === 'en_directo' && escritorio() && d.tarimaVisible !== false) { <gr-tarima-view [directo]="d" [conexion]="conexion()" /> }
             <!-- Contenido de la fase (Figma 27): en escritorio, bajo el player -->
             <aside class="flex flex-col gap-4">
               @switch (d.fase) {
