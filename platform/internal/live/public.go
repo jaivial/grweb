@@ -37,14 +37,15 @@ type EnPlataforma struct {
 
 // Directo is the public live snapshot (/en-directo, the arena screen).
 type Directo struct {
-	Fase         string `json:"fase" enum:"antes,en_directo,finalizado"`
-	Pausa        bool   `json:"pausa"`
-	RetrasoMin   int    `json:"retrasoMin"`
-	StreamURL    string `json:"streamUrl,omitempty"`
-	ReplayURL    string `json:"replayUrl,omitempty"`
-	StreamHome   bool   `json:"streamHome,omitempty" doc:"La home muestra la emisión (solo en directo)"`
-	Espectadores int    `json:"espectadores"`
-	Sesion       *struct {
+	Fase          string `json:"fase" enum:"antes,en_directo,finalizado"`
+	Pausa         bool   `json:"pausa"`
+	RetrasoMin    int    `json:"retrasoMin"`
+	StreamURL     string `json:"streamUrl,omitempty"`
+	ReplayURL     string `json:"replayUrl,omitempty"`
+	StreamHome    bool   `json:"streamHome,omitempty" doc:"La home muestra la emisión (solo en directo)"`
+	TarimaVisible bool   `json:"tarimaVisible" doc:"/en-directo muestra la pestaña «En la tarima»"`
+	Espectadores  int    `json:"espectadores"`
+	Sesion        *struct {
 		Hora   string `json:"hora" doc:"Hora de inicio (HH:MM, Europe/Madrid)"`
 		Titulo string `json:"titulo"`
 	} `json:"sesion,omitempty"`
@@ -119,7 +120,7 @@ func (s *Svc) directoPublico(ctx context.Context, c compref.Comp) (*Directo, err
 	if err != nil {
 		return nil, err
 	}
-	d = Directo{Fase: e.Fase, Pausa: e.Pausa, RetrasoMin: e.RetrasoMin, Movimiento: e.Movimiento,
+	d = Directo{Fase: e.Fase, Pausa: e.Pausa, RetrasoMin: e.RetrasoMin, Movimiento: e.Movimiento, TarimaVisible: e.TarimaVisible,
 		Siguientes: []EnPlataforma{}, Clasificacion: []Categoria{}, HorariosPublicados: p.HorariosPublicados}
 	if e.StreamVisible { // hidden from the backoffice: no video at all, in any phase
 		d.StreamURL, d.ReplayURL = e.StreamURL, e.ReplayURL
