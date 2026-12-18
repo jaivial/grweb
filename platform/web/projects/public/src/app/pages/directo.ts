@@ -234,13 +234,16 @@ export class EnDirectoPage {
   protected readonly foto2025 = FOTO_2025;
   private readonly san = inject(DomSanitizer);
 
-  protected readonly video = computed(() => {
+  private readonly videoUrl = computed(() => {
     const d = this.dir();
     if (!d || !this.browser) return null;
     // Figma 27/70: the live player only while live; after it, the replay if there is one; before it (and after
     // without a replay) the poster with its state.
     const url = d.fase === 'en_directo' ? d.streamUrl : d.fase === 'finalizado' ? d.replayUrl : '';
-    const u = url ? embed(url, location.hostname, d.fase === 'en_directo') : null;
+    return url ? embed(url, location.hostname, d.fase === 'en_directo') : null;
+  });
+  protected readonly video = computed(() => {
+    const u = this.videoUrl();
     return u ? this.san.bypassSecurityTrustResourceUrl(u) : null;
   });
   private readonly ms = computed(() => {
