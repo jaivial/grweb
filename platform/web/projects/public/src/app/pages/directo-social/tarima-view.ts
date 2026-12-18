@@ -7,6 +7,7 @@ import { MOV, MOV_EN, gl, kg, ordenTarima, pesoIntento, type Categoria, type Cel
 import { hora } from '../../core/entradas';
 import { HorariosPublic, type Horarios } from '../../core/horarios';
 import { DivisionPipe, I18n, LocPipe, divisionEn } from '../../core/i18n';
+import { GrSesionHorario } from '../../core/sesion-horario';
 
 const MOVS: Mov[] = ['sq', 'bp', 'dl'];
 
@@ -18,7 +19,7 @@ const T = {
     pesoCorporal: 'Peso corporal', puntosGl: 'puntos GL',
     tarima: 'Tarima', tabs: { tarima: 'En la tarima', clasificacion: 'Clasificación', horario: 'Horario' },
     valido: 'LIFT · válido', nulo: 'NO LIFT · nulo', renuncia: 'Renuncia', esperando: 'Esperando intento',
-    sexo: (s: string): string => (s === 'F' ? 'Femenino' : 'Masculino'), intento: ['', '1.er', '2.º', '3.er'], intentoTxt: 'intento',
+    sexo: (s: string): string => (s === 'F' ? 'Femenino' : s === 'M' ? 'Masculino' : 'Mixto'), intento: ['', '1.er', '2.º', '3.er'], intentoTxt: 'intento',
     intentosDe: (m: string) => 'Intentos de ' + m.toLowerCase(),
     preparando: 'Preparando la siguiente ronda', enUnos: 'En unos minutos sale el siguiente atleta.', siguientes: 'Siguientes', porPeso: 'por peso solicitado',
     ultimo: 'Último atleta de la ronda.', categoria: 'Categoría', ordenado: 'Ordenado por total · se actualiza con cada intento', kgParcial: 'kg parcial', pendiente: '— pendiente',
@@ -33,7 +34,7 @@ const T = {
     pesoCorporal: 'Bodyweight', puntosGl: 'GL points',
     tarima: 'Platform', tabs: { tarima: 'On the platform', clasificacion: 'Standings', horario: 'Schedule' },
     valido: 'LIFT · good', nulo: 'NO LIFT · no lift', renuncia: 'Passed', esperando: 'Waiting for the attempt',
-    sexo: (s: string): string => (s === 'F' ? 'Women' : 'Men'), intento: ['', '1st', '2nd', '3rd'], intentoTxt: 'attempt',
+    sexo: (s: string): string => (s === 'F' ? 'Women' : s === 'M' ? 'Men' : 'Mixed'), intento: ['', '1st', '2nd', '3rd'], intentoTxt: 'attempt',
     intentosDe: (m: string) => m + ' attempts',
     preparando: 'Getting the next round ready', enUnos: 'The next athlete is up in a few minutes.', siguientes: 'Up next', porPeso: 'by requested weight',
     ultimo: 'Last athlete of the round.', categoria: 'Category', ordenado: 'Sorted by total · updated with every attempt', kgParcial: 'kg partial', pendiente: '— pending',
@@ -122,7 +123,7 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
  */
 @Component({
   selector: 'gr-tarima-view',
-  imports: [GrIcon, GrLiveStatus, GrSelect, FormsModule, DivisionPipe],
+  imports: [GrIcon, GrLiveStatus, GrSelect, GrSesionHorario, FormsModule, DivisionPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   styles: `
@@ -243,15 +244,9 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
               <div class="flex flex-col gap-2.5">
                 <p class="text-[12px] text-text-tertiary first-letter:uppercase">{{ diaSemana(j.fecha) }}{{ t().horarioJornada }}</p>
                 @for (h of j.horarios; track h.id) {
-                  <div class="flex items-center gap-3 rounded-2xl border border-line-subtle bg-bg-card/60 p-4">
-                    <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <div class="flex items-center gap-2"><span class="text-[12px] font-bold tracking-[0.08em] uppercase">{{ t().sexo(h.sexo) }}</span>
-                        @if (h.ep) { <span class="rounded-[6px] border border-white/35 bg-white/6 px-2 py-[3px] font-mono text-[12px] leading-none">{{ h.ep }}</span> }</div>
-                      <p class="text-[16px] font-semibold text-[#d1d5db]">{{ pesos(h.titulo) }}</p>
-                      <p class="text-[12px] text-text-tertiary">{{ t().atletas(h.total) }} · {{ t().pesaje }} {{ hora(h.pesajeInicio) }}–{{ hora(h.pesajeFin) }}</p>
-                    </div>
-                    <span class="flex items-center gap-1.5 text-[30px] font-bold tabular-nums text-[#6b7280]"><gr-icon name="clock" [size]="22" />{{ hora(h.inicio) }}</span>
-                  </div>
+                  <gr-sesion-horario [h]="h" [hora]="hora(h.inicio)" [indice]="$index + 1" [pesos]="pesos(h.titulo)">
+                    <p class="text-[12px] text-text-tertiary">{{ t().atletas(h.total) }} · {{ t().pesaje }} {{ hora(h.pesajeInicio) }}–{{ hora(h.pesajeFin) }}</p>
+                  </gr-sesion-horario>
                 }
               </div>
             } @else { <p class="py-5 text-body-s text-text-tertiary">{{ horarios() === undefined ? t().cargando : t().noPublicado }}</p> }
