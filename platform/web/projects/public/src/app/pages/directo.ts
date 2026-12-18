@@ -906,10 +906,10 @@ const TP = {
         }
 
         <aside class="absolute top-[60px] right-[80px] flex w-[560px] flex-col gap-8">
-          @if (p.pantalla.siguientes && d.fase === 'en_directo' && d.siguientes.length) {
+          @if (p.pantalla.siguientes && d.fase === 'en_directo' && siguientes().length) {
             <section class="rounded-[24px] border border-white/10 bg-white/[0.04] p-8">
               <p class="font-display text-[28px] text-white/70 uppercase italic">{{ t().aContinuacion }}</p>
-              @for (s of d.siguientes; track $index) { <p class="mt-5 flex justify-between font-display text-[34px] uppercase italic"><span class="truncate pr-4">{{ s.nombre }}</span><span class="text-accent-text">{{ peso(s.peso) }}</span></p> }
+              @for (s of siguientes(); track $index) { <p class="mt-5 flex justify-between font-display text-[34px] uppercase italic"><span class="truncate pr-4">{{ s.nombre }}</span><span class="text-accent-text">{{ peso(s.peso) }}</span></p> }
             </section>
           }
           @if (podio(); as c) {
@@ -961,12 +961,36 @@ export class PantallaPublicaPage {
     const p = this.data();
     return p && p !== 'enlace' ? p.directo : null;
   });
-  private readonly reciente = computed(() => {
+  /** The verdict is held for 2 s counted from the moment THIS screen receives it (a venue screen whose clock drifts
+   *  must not stretch the hold: juzgadoAt is the server's clock). */
+  private readonly recibidoClave = signal('');
+  private readonly recibidoEn = signal(0);
+  private readonly ultimoClave = computed(() => {
     const u = this.dir()?.ultimo;
-    return !!u?.juzgadoAt && this.ahora() - new Date(u.juzgadoAt).getTime() < 2000;
+    return u ? [u.nombre, u.categoria, u.movimiento, u.numero, u.juzgadoAt ?? ''].join('|') : '';
   });
-  /** The judged attempt stays 2 s with its lights, then the next athlete. */
-  protected readonly foco = computed<EnPlataforma | undefined>(() => (this.reciente() ? this.dir()?.ultimo : this.dir()?.actual));
+  private readonly reciente = computed(() => {
+    const clave = this.recibidoClave();
+    return clave !== '' && clave === this.ultimoClave() && this.ahora() - this.recibidoEn() < 2000;
+  });
+  /** The judged attempt stays 2 s with its lights, then the next athlete (the desk may keep the judged lifter as its
+   *  current one for a while: the card advances to the desk's next lifter instead of parking on the judged one). */
+  protected readonly foco = computed<EnPlataforma | undefined>(() => {
+    const d = this.dir();
+    if (!d) return undefined;
+    if (this.reciente()) return d.ultimo;
+    const a = d.actual;
+    const u = d.ultimo;
+    const mismo = !!a && !!u && a.nombre === u.nombre && a.categoria === u.categoria && a.movimiento === u.movimiento && a.numero === u.numero;
+    return mismo && d.siguientes.length ? d.siguientes[0] : a;
+  });
+  /** «A continuación» without the athlete the card is showing. */
+  protected readonly siguientes = computed<EnPlataforma[]>(() => {
+    const d = this.dir();
+    const f = this.foco();
+    if (!d) return [];
+    return d.siguientes.filter((s) => !f || s.nombre !== f.nombre || s.categoria !== f.categoria || s.movimiento !== f.movimiento || s.numero !== f.numero);
+  });
   protected readonly luces = computed(() => [0, 1, 2].map((i) => (this.reciente() ? (this.dir()?.ultimo?.votos ?? '')[i] : '') ?? ''));
   protected readonly podio = computed<Categoria | undefined>(() => {
     const d = this.dir();
@@ -981,6 +1005,15 @@ export class PantallaPublicaPage {
 
   constructor() {
     if (!this.browser) return;
+    this.recibidoClave.set(this.ultimoClave());
+    this.recibidoEn.set(Date.now());
+    effect(() => {
+      const clave = this.ultimoClave();
+      if (clave && clave !== this.recibidoClave()) {
+        this.recibidoClave.set(clave);
+        this.recibidoEn.set(Date.now());
+      }
+    });
     const slug = this.route.snapshot.paramMap.get('slug') ?? COMPETITION_SLUG;
     const token = this.route.snapshot.queryParamMap.get('token') ?? '';
     const previa = this.route.snapshot.queryParamMap.has('previa');

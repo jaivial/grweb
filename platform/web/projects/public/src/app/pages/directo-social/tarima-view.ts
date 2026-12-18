@@ -1,5 +1,5 @@
 import { isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { GrIcon, GrLiveStatus, GrSelect, type GrLiveEstado } from '@grcup/ui';
@@ -289,12 +289,31 @@ export class TarimaView {
   /** Peso del intento: una raya mientras la mesa no lo ha declarado (el evento SSE la rellena al hacerlo). */
   protected readonly peso = (v: number) => (v > 0 ? pesoIntento(v, this.i18n.lang()) : '—');
 
-  /** After the verdict, the judged attempt stays on screen for 2 s (with its LIFT / NO LIFT chip). */
-  private readonly mostrandoUltimo = computed(() => {
+  /**
+   * After the verdict, the judged attempt stays on screen for 2 s (with its LIFT / NO LIFT chip), counted from the
+   * moment THIS page receives it: comparing juzgadoAt (server clock) with the visitor's clock breaks on devices
+   * whose time drifts (an 8 s slow phone turned the 2 s hold into ~10 s of «LIFT» on screen).
+   */
+  private readonly recibidoClave = signal('');
+  private readonly recibidoEn = signal(0);
+  private readonly ultimoClave = computed(() => {
     const u = this.directo().ultimo;
-    return !!u?.juzgadoAt && this.ahora() - new Date(u.juzgadoAt).getTime() < 2000;
+    return u ? [u.nombre, u.categoria, u.movimiento, u.numero, u.juzgadoAt ?? ''].join('|') : '';
   });
-  protected readonly enTarima = computed<EnPlataforma | undefined>(() => (this.mostrandoUltimo() ? this.directo().ultimo : this.directo().actual));
+  private readonly mostrandoUltimo = computed(() => {
+    const clave = this.recibidoClave();
+    return clave !== '' && clave === this.ultimoClave() && this.ahora() - this.recibidoEn() < 2000;
+  });
+  protected readonly enTarima = computed<EnPlataforma | undefined>(() => {
+    const d = this.directo();
+    if (this.mostrandoUltimo()) return d.ultimo;
+    const a = d.actual;
+    const u = d.ultimo;
+    // The desk normally advances its current lifter with the verdict; if a sync ever leaves it on the judged one,
+    // the card still moves on to the desk's next lifter (with the weight the desk has declared) after the hold.
+    const mismo = !!a && !!u && a.nombre === u.nombre && a.categoria === u.categoria && a.movimiento === u.movimiento && a.numero === u.numero;
+    return mismo && d.siguientes.length ? d.siguientes[0] : a;
+  });
   protected readonly veredicto = computed(() => (this.mostrandoUltimo() ? this.directo().ultimo?.resultado : undefined));
 
   /** Row of the ranking of the athlete on the tarima (private profiles share the name «Atleta»: also match the weight). */
@@ -312,10 +331,10 @@ export class TarimaView {
   });
 
   /**
-   * «Siguientes»: lifting order computed in the client (ordenTarima), without the athlete shown on the tarima (while the
-   * judged attempt stays on screen, the athlete the server has on the tarima is the first one). The server's list is the
-   * fallback when the client order is empty or does not contain the server's athlete on the tarima (e.g. declared openers
-   * of the session that the ranking cells do not carry yet): the list never contradicts the card above.
+   * «Siguientes»: lifting order computed in the client (ordenTarima), without the athlete shown on the tarima. The
+   * server's list is the fallback when the client order is empty or does not contain the server's athlete on the
+   * tarima (e.g. declared openers of the session that the ranking cells do not carry yet): the list never contradicts
+   * the card above — the athlete the card is showing is filtered out here too.
    */
   protected readonly siguientes = computed(() => {
     const d = this.directo();
@@ -333,8 +352,10 @@ export class TarimaView {
         .slice(0, 5);
       return { numero, lista };
     }
+    const foco = this.enTarima();
     const srv = this.mostrandoUltimo() && a ? [a, ...d.siguientes] : d.siguientes;
-    return { numero: srv[0]?.numero ?? 0, lista: srv.map((s) => ({ nombre: s.nombre, club: s.club, categoria: s.categoria, peso: s.peso, noRegistrado: s.noRegistrado })) };
+    const esFoco = (s: EnPlataforma) => !!foco && s.nombre === foco.nombre && s.categoria === foco.categoria && s.movimiento === foco.movimiento && s.numero === foco.numero;
+    return { numero: (foco ?? srv[0])?.numero ?? 0, lista: srv.filter((s) => !esFoco(s)).map((s) => ({ nombre: s.nombre, club: s.club, categoria: s.categoria, peso: s.peso, noRegistrado: s.noRegistrado })) };
   });
 
   protected readonly catSel = computed(() => {
@@ -373,6 +394,15 @@ export class TarimaView {
 
   constructor() {
     if (isPlatformBrowser(inject(PLATFORM_ID))) {
+      this.recibidoClave.set(this.ultimoClave());
+      this.recibidoEn.set(Date.now());
+      effect(() => {
+        const clave = this.ultimoClave();
+        if (clave && clave !== this.recibidoClave()) {
+          this.recibidoClave.set(clave);
+          this.recibidoEn.set(Date.now());
+        }
+      });
       // 500 ms: the 2 s of the verdict on screen end without an extra second of tick granularity.
       const tick = setInterval(() => this.ahora.set(Date.now()), 500);
       inject(DestroyRef).onDestroy(() => clearInterval(tick));
