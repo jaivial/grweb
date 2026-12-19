@@ -11,6 +11,8 @@ export interface EnPlataforma {
   votos?: string; resultado?: 'valido' | 'nulo' | 'renuncia'; juzgadoAt?: string;
   /** Lifter of the OpenLifter desk without an athlete in GR Cup (name as on the desk, no profile). */
   noRegistrado?: boolean;
+  /** Nivel AEP del atleta (aep2/aep3), del atleta vinculado o del meet de la mesa. */
+  nivel?: string;
 }
 export interface Celda { peso: number; resultado: 'pendiente' | 'valido' | 'nulo' | 'renuncia'; votos?: string }
 export interface Fila {

@@ -163,12 +163,12 @@ func categoriaOL(w string) string {
 
 // turnoLive is the desk's order as live receives it: the linked athlete, or the name on the desk when the entry has
 // no athlete in GR Cup (live shows that turn as «atleta no registrado» instead of skipping it).
-func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identidad) map[string]any {
+func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identidad, niv niveles, day int, mesa string) map[string]any {
 	por := map[int]*fila{}
 	for _, f := range filas {
 		por[f.EntryID] = f
 	}
-	item := func(x TurnoEntrada) map[string]any {
+	item := func(x TurnoEntrada, enPlata bool) map[string]any {
 		f := por[x.EntryID]
 		if f == nil {
 			return nil
@@ -183,6 +183,31 @@ func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identida
 			}
 		}
 		m := map[string]any{"nombre": d.Name, "sexo": d.Sex, "categoria": categoriaOL(d.IntendedWeightClassKg), "movimiento": movDe[lift], "numero": x.Numero, "peso": peso}
+		// Nivel AEP del levantador: el suyo cuando está vinculado; el del día del meet de la mesa si no (y como
+		// respaldo del vinculado sin prueba).
+		nivel := ""
+		if f.AtletaID != nil && ids[*f.AtletaID] != nil {
+			nivel = ids[*f.AtletaID].Prueba
+		}
+		if nivel != "aep2" && nivel != "aep3" {
+			nivel = niv.de(day, mesa)
+		}
+		if nivel == "aep2" || nivel == "aep3" {
+			m["nivel"] = nivel
+		}
+		if enPlata {
+			// The verdict of the lifter on the platform: the lights follow the desk for lifters without a GR Cup
+			// profile (or of another sesion of a mixed group), whose verdicts never reach the intentos of the
+			// sesion the live shows.
+			if st := statusDe(d, lift); x.Numero-1 < len(st) {
+				switch st[x.Numero-1] {
+				case 1:
+					m["resultado"] = "valido"
+				case -1:
+					m["resultado"] = "nulo"
+				}
+			}
+		}
 		if f.AtletaID != nil && (f.Vinculo == "auto" || f.Vinculo == "confirmado") && ids[*f.AtletaID] != nil {
 			m["atletaId"] = *f.AtletaID
 		}
@@ -190,13 +215,13 @@ func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identida
 	}
 	out := map[string]any{"siguientes": []map[string]any{}}
 	if t.Actual != nil {
-		if m := item(*t.Actual); m != nil {
+		if m := item(*t.Actual, true); m != nil {
 			out["actual"] = m
 		}
 	}
 	sig := []map[string]any{}
 	for _, x := range t.Siguientes {
-		if m := item(x); m != nil && len(sig) < 10 {
+		if m := item(x, false); m != nil && len(sig) < 10 {
 			sig = append(sig, m)
 		}
 	}
@@ -589,7 +614,11 @@ func (s *Svc) aplicar(ctx context.Context, cid uuid.UUID, mesa, por string, fila
 			body["estado"] = map[string]any{"atletas": grupoIDs, "movimiento": movDe[grupo.Lift], "juzgado": juzgado}
 		}
 		if grupo.Turno != nil && (juzgado || len(grupoIDs) > 0) {
-			body["turno"] = turnoLive(grupo.Turno, grupo.Lift, filas, ids)
+			niv, err := nivelesDe(ctx, s.a.DB, cid, mesa)
+			if err != nil {
+				niv = niveles{}
+			}
+			body["turno"] = turnoLive(grupo.Turno, grupo.Lift, filas, ids, niv, grupo.Day, mesa)
 		}
 	}
 	if len(lote) == 0 && body["estado"] == nil && body["turno"] == nil {
