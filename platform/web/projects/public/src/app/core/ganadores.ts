@@ -117,7 +117,7 @@ const T = {
                           </p>
                           <p class="font-mono text-mono-xs uppercase text-accent-text">{{ t().premio }}</p>
                           <p class="break-words text-body-m font-semibold text-text-primary">{{ p.nombre }}</p>
-                          @if (p.descripcion) { <p class="line-clamp-3 break-words text-body-s text-text-tertiary">{{ p.descripcion }}</p> }
+                          @if (p.descripcion) { <p class="break-words text-body-s text-text-tertiary">{{ p.descripcion }}</p> }
                         </div>
                       </li>
                     } @else {
