@@ -28,6 +28,7 @@ import (
 	"github.com/jaivial/grweb/platform/pkg/bodylimit"
 	"github.com/jaivial/grweb/platform/pkg/config"
 	"github.com/jaivial/grweb/platform/pkg/db"
+	"github.com/jaivial/grweb/platform/pkg/events"
 	"github.com/jaivial/grweb/platform/pkg/problem"
 	"github.com/jaivial/grweb/platform/pkg/svcclient"
 )
@@ -834,6 +835,11 @@ func (s *Svc) register() {
 							return err
 						}
 					}
+					// the other browsers of this desk (same account on several PCs) fetch what changed: GET …/openlifter/cambios
+					if err := events.Enqueue(ctx, tx, events.New(ctx, "openlifter.mesa", map[string]any{"mesa": b.Mesa, "rev": b.Rev, "dispositivo": b.Dispositivo},
+						events.Competition(in.CID.String()), events.ForPermission("directo.operar"), events.Subject("openlifter"))); err != nil {
+						return err
+					}
 				}
 				if filas, err = cargar(ctx, tx, in.CID, b.Mesa); err != nil {
 					return err
@@ -856,6 +862,58 @@ func (s *Svc) register() {
 			}
 			est.Precargas = precargas(filas, idx)
 			return &estadoOut{Body: est}, nil
+		})
+
+	type cambiosIn struct {
+		CID   uuid.UUID `path:"cid"`
+		Mesa  string    `query:"mesa" required:"true" maxLength:"120"`
+		Desde string    `query:"desde" maxLength:"40" doc:"Instante RFC 3339 («ahora» de la respuesta anterior); vacío: todas las entradas"`
+	}
+	type cambiosOut struct {
+		Body struct {
+			Ahora       time.Time         `json:"ahora" doc:"Pásalo como «desde» en la siguiente petición (con unos segundos de margen)"`
+			Rev         int64             `json:"rev"`
+			Dispositivo string            `json:"dispositivo" doc:"Navegador que envió el último cambio"`
+			Grupo       json.RawMessage   `json:"grupo,omitempty" doc:"Grupo de levantamiento de la mesa (día, plataforma, flight, movimiento)"`
+			Entradas    []json.RawMessage `json:"entradas" doc:"Entradas de OpenLifter cambiadas desde «desde»"`
+		}
+	}
+	// The other browsers of the same desk follow it in real time: on the admin event «openlifter.mesa» they ask for
+	// the entries changed since their last look and apply only those (OpenLifter re-renders just what changed).
+	huma.Register(api, huma.Operation{OperationID: "openlifter-cambios", Method: http.MethodGet, Path: base + "/cambios", Summary: "Entradas de una mesa cambiadas desde un instante (para los otros navegadores de la mesa)", Tags: tag, Security: bearer},
+		func(ctx context.Context, in *cambiosIn) (*cambiosOut, error) {
+			if _, err := operar(ctx, in.CID); err != nil {
+				return nil, err
+			}
+			var desde *time.Time
+			if in.Desde != "" {
+				t, err := time.Parse(time.RFC3339Nano, in.Desde)
+				if err != nil {
+					return nil, problem.Unprocessable("DESDE_NO_VALIDO", "«desde» tiene que ser un instante RFC 3339.")
+				}
+				desde = &t
+			}
+			o := &cambiosOut{}
+			o.Body.Entradas = []json.RawMessage{}
+			err := s.a.DB.QueryRow(ctx, `SELECT now(), COALESCE(m.rev, 0), COALESCE(m.dispositivo, ''), m.grupo
+				FROM (SELECT 1) x LEFT JOIN mesas m ON m.competition_id = $1 AND m.mesa = $2`, in.CID, in.Mesa).Scan(&o.Body.Ahora, &o.Body.Rev, &o.Body.Dispositivo, &o.Body.Grupo)
+			if err != nil {
+				return nil, err
+			}
+			rows, err := s.a.DB.Query(ctx, `SELECT datos FROM entradas WHERE competition_id = $1 AND mesa = $2 AND datos ? 'id'
+				AND ($3::timestamptz IS NULL OR updated_at > $3) ORDER BY entry_id LIMIT 1000`, in.CID, in.Mesa, desde)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var d json.RawMessage
+				if err := rows.Scan(&d); err != nil {
+					return nil, err
+				}
+				o.Body.Entradas = append(o.Body.Entradas, d)
+			}
+			return o, rows.Err()
 		})
 
 	type mesaIn struct {
