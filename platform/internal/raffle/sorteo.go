@@ -795,7 +795,7 @@ func (s *Svc) registerGanadores() {
 			out.Visible = visible
 			if visible {
 				rows, err := s.a.DB.Query(ctx, `SELECT s.id, s.nombre, r.participante_nombre, r.created_at,
-					COALESCE((SELECT it.nombre FROM rifa_items it WHERE it.competition_id = s.competition_id AND it.ganador_boleto = r.participante_nombre ORDER BY it.ganador_at DESC LIMIT 1), "") AS item
+					COALESCE((SELECT it.nombre FROM rifa_items it WHERE it.competition_id = s.competition_id AND it.ganador_boleto = r.participante_nombre ORDER BY it.ganador_at DESC LIMIT 1), '') AS item
 				FROM sorteos s JOIN sorteo_resultados r ON r.sorteo_id = s.id AND r.competition_id = s.competition_id
 					WHERE s.competition_id = $1 ORDER BY s.orden, r.created_at DESC, r.id DESC`, c.ID)
 				if err != nil {
