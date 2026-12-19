@@ -107,6 +107,74 @@ func (s *Svc) guardarTurno(ctx context.Context, cid, sesion uuid.UUID, t *TurnoO
 	})
 }
 
+// rachaSeguimiento is the strict majority the desk has held for another sesion (Redis, 10 min): the live only
+// follows it when it holds for seguidanzaMinima, so a flip of one athlete never moves the live.
+type rachaSeguimiento struct {
+	Sesion uuid.UUID `json:"sesion"`
+	Desde  int64     `json:"desde"` // Unix ms of the first sync with that strict majority
+}
+
+// seguidanzaMinima is the time a strict majority of the desk must hold before the live follows it to another
+// sesion. The desk syncs every few seconds, so it is a handful of syncs.
+const seguidanzaMinima = 10 * time.Second
+
+// Motives of decidirSeguimiento when it refuses to follow the desk.
+const (
+	refusoDia     = "dia"     // the candidate is a sesion of an earlier day
+	refusoMayoria = "mayoria" // the candidate has no strict majority of the desk
+	refusoVentana = "ventana" // the strict majority has not held for seguidanzaMinima yet
+)
+
+// decidirSeguimiento decides whether the desk's candidate sesion f may move the live off actual (see
+// syncOpenLifter). cur is the sesion the live shows (nil when it is no longer published) and votos are the
+// athletes of the desk per published sesion. It returns the sesion to show (nil: keep the live where it is),
+// the pending strict majority to store (nil: drop it) and, when refused, why.
+func decidirSeguimiento(actual uuid.UUID, cur, f *sesion, votos map[uuid.UUID]int, racha *rachaSeguimiento, ahora time.Time) (*sesion, *rachaSeguimiento, string) {
+	if cur != nil && f.Dia < cur.Dia {
+		return nil, nil, refusoDia
+	}
+	if votos[actual] == 0 {
+		return f, nil, "" // nobody of the live sesion is on the desk: the desk moved on, follow it at once
+	}
+	if votos[f.ID] <= votos[actual] {
+		return nil, nil, refusoMayoria // ties keep the sesion the live shows
+	}
+	if racha != nil && racha.Sesion == f.ID {
+		if time.Duration(ahora.UnixMilli()-racha.Desde)*time.Millisecond >= seguidanzaMinima {
+			return f, nil, "" // the strict majority held: the live follows the desk
+		}
+		return nil, racha, refusoVentana // still inside the window: keep counting
+	}
+	return nil, &rachaSeguimiento{Sesion: f.ID, Desde: ahora.UnixMilli()}, refusoVentana // the window starts over
+}
+
+func (s *Svc) rachaSeguimientoKey(cid uuid.UUID) string { return s.a.Keys.Of("live", "racha-mesa", cid.String()) }
+
+// rachaSeguimiento reads the pending strict majority (nil when there is none or Redis fails: the live then just
+// keeps its sesion).
+func (s *Svc) rachaSeguimiento(ctx context.Context, cid uuid.UUID) *rachaSeguimiento {
+	raw, err := s.a.Redis.Get(ctx, s.rachaSeguimientoKey(cid)).Bytes()
+	if err != nil {
+		return nil
+	}
+	var r rachaSeguimiento
+	if json.Unmarshal(raw, &r) != nil {
+		return nil
+	}
+	return &r
+}
+
+// guardarRachaSeguimiento stores or drops the pending strict majority (best effort: it only paces the desk).
+func (s *Svc) guardarRachaSeguimiento(ctx context.Context, cid uuid.UUID, r *rachaSeguimiento) {
+	if r == nil {
+		_ = s.a.Redis.Del(ctx, s.rachaSeguimientoKey(cid)).Err()
+		return
+	}
+	if b, err := json.Marshal(r); err == nil {
+		_ = s.a.Redis.Set(ctx, s.rachaSeguimientoKey(cid), b, 10*time.Minute).Err()
+	}
+}
+
 // leerTurno is the desk's order when it belongs to the sesion and lift the live shows.
 func (s *Svc) leerTurno(ctx context.Context, cid, sesion uuid.UUID, mov string) *TurnoOL {
 	v, err := s.a.Redis.Get(ctx, s.turnoKey(cid)).Bytes()
@@ -166,9 +234,10 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 		return res, err
 	}
 	var f *sesion
+	votos := map[uuid.UUID]int{}
+	sinCandidato := false
 	if b.Estado != nil {
 		// OpenLifter groups its own sesiones: the live sesion is the published one most of the group's athletes are in.
-		votos := map[uuid.UUID]int{}
 		for _, id := range b.Estado.Atletas {
 			if a := p.Atletas[id]; a != nil && a.Sesion != uuid.Nil {
 				votos[a.Sesion]++
@@ -177,6 +246,7 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 				}
 			}
 		}
+		sinCandidato = f == nil
 	}
 	err = db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
 		res = ResultadoSyncOL{Avisos: []AvisoOL{}}
@@ -206,6 +276,23 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 		if res.Veredictos > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE estado SET turno_at = now() WHERE competition_id = $1`, cid); err != nil {
 				return err
+			}
+		}
+		// A desk whose group mixes athletes of several published sesiones made the live flip between them on every
+		// sync (2026-12-19: 21 flips among three sesiones in one morning, one of them of the day before). While the
+		// live shows a sesion, the desk only moves it with a clear signal: nobody of the live sesion is on the desk
+		// (the desk moved on), or the candidate keeps a strict majority of the desk for seguidanzaMinima; and it
+		// never follows the desk to a sesion of an earlier day (Directo › estado is the way back).
+		if f != nil && e.Fase == "en_directo" && e.SesionID != nil && !eqID(e.SesionID, &f.ID) {
+			candidato, racha, motivo := decidirSeguimiento(*e.SesionID, p.sesion(*e.SesionID), f, votos, s.rachaSeguimiento(ctx, cid), time.Now())
+			s.guardarRachaSeguimiento(ctx, cid, racha)
+			if candidato == nil {
+				if motivo == refusoDia {
+					res.Avisos = append(res.Avisos, AvisoOL{Mensaje: "La mesa muestra un grupo de un día anterior: el directo no retrocede de día."})
+				}
+				f = nil // the live keeps its sesion
+			} else {
+				s.a.Log.Info("directo: la mesa mueve el directo tras mayoría sostenida", "cid", cid, "sesion", candidato.ID)
 			}
 		}
 		// Nothing to do when the live already shows that sesion and lift, or the organiser ended the live on it
@@ -240,7 +327,7 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 	if err != nil {
 		return res, err
 	}
-	if b.Estado != nil && f == nil {
+	if sinCandidato {
 		res.Avisos = append(res.Avisos, AvisoOL{Mensaje: "Ningún atleta del grupo en pantalla está en los horarios publicados: el directo no cambia de sesión."})
 	}
 	if b.Turno != nil && f != nil {
