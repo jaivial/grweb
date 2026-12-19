@@ -215,8 +215,6 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
 
     <ng-template #ganadores>
       @let gs = ganadoresLista();
-      @let sid = sorteoId();
-      @let sorteoActual = (sorteos() ?? []).find((s) => s.id === sid);
       <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <section class="rounded-lg border border-line-subtle bg-bg-card p-6">
           <h2 class="text-ui-h5">Ganadores de los sorteos</h2>
@@ -539,7 +537,9 @@ export class SorteoPage {
     if (!sorteoId) return;
     await this.cambio(async () => { await this.sorteoApi.ligarItems(this.cid(), sorteoId, this.ligadosDe(sorteoId)); return this.items() ?? []; }, "Ítems del sorteo guardados");
     await this.cargarSorteos();
-    this.prepararLiga();
+    // only this sorteo takes the saved links: unsaved checks of the others stay
+    const so = (this.sorteos() ?? []).find((x) => x.id === sorteoId);
+    this.ligadosPorSorteo.update((m) => ({ ...m, [sorteoId]: (so?.items ?? []).map((x) => x.id) }));
   }
 
   protected async borrarSorteo(sid: string): Promise<void> {
