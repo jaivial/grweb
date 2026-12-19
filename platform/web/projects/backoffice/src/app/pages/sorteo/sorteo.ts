@@ -11,6 +11,7 @@ import { Competitions } from '../../core/competitions';
 import { Realtime } from '../../core/realtime';
 import { BoPageHeader, BoToggle, Confirm, Media, errText, BoTabsMovil } from '../../shared/ui';
 import { BoCheckbox } from '../../shared/kit/controls';
+import { BoModalForm } from '../../shared/kit/table';
 import { PremiosPage } from '../social/premios/premios';
 import { RifaApi, euros, eurosCorto, type RifaConfig, type RifaHistorial, type RifaItem, type RifaItemIn } from './api';
 import { SorteoParticipantes } from './participantes';
@@ -43,7 +44,9 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
  *  create/edit an object with its BunnyCDN photo and (optionally) the winning ticket of each object. */
 @Component({
   selector: 'bo-sorteo',
-  imports: [PremiosPage, SorteoParticipantes, SorteoResultados, SorteoSortear, SorteoSelector, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSkeleton],
+  // a three-dot menu (native <details>) closes when clicking anywhere else
+  host: { '(document:click)': 'cerrarMenusFuera($event)' },
+  imports: [PremiosPage, SorteoParticipantes, SorteoResultados, SorteoSortear, SorteoSelector, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoModalForm, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `.cdk-drag-preview{box-shadow:0 12px 32px rgb(0 0 0/.5)}.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:transform .2s ease}@media (prefers-reduced-motion:reduce){.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:none}}`,
   template: `
@@ -230,11 +233,11 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
                     <p class="text-label-m">Boleto nº {{ w.participanteNombre }} <span class="text-text-tertiary">· {{ w.sorteoNombre }}</span></p>
                     <p class="text-body-xs text-text-tertiary">{{ fechaHora(w.createdAt) }}@if (it) { · <span class="text-success">{{ it.nombre }}</span> } @else { · sin ítem asignado }@if (it?.ganador?.nota) { · contacto: {{ it.ganador!.nota }} }</p>
                   </div>
-                  <details class="relative">
+                  <details class="menu-ganador relative">
                       <summary class="flex size-9 cursor-pointer list-none items-center justify-center rounded-sm hover:bg-bg-raised" aria-label="Acciones del ganador"><gr-icon name="more" [size]="16" /></summary>
                     <div class="absolute right-0 top-full z-30 mt-1 flex w-56 flex-col rounded-md border border-line-strong bg-bg-raised p-1 shadow-card">
-                      <button type="button" class="flex items-center gap-2 rounded-sm p-2 text-left text-label-s hover:bg-bg-hover" (click)="abrirAsignar(w)"><gr-icon name="gift" [size]="14" /> Asignar ítem…</button>
-                      @if (it) { <button type="button" class="flex items-center gap-2 rounded-sm p-2 text-left text-label-s text-error hover:bg-bg-hover" (click)="quitarItemGanador(w)"><gr-icon name="trash" [size]="14" /> Quitar ítem</button> }
+                      <button type="button" class="flex items-center gap-2 rounded-sm p-2 text-left text-label-s hover:bg-bg-hover" (click)="cerrarMenu($event); abrirAsignar(w)"><gr-icon name="gift" [size]="14" /> Asignar ítem…</button>
+                      @if (it) { <button type="button" class="flex items-center gap-2 rounded-sm p-2 text-left text-label-s text-error hover:bg-bg-hover" (click)="cerrarMenu($event); quitarItemGanador(w)"><gr-icon name="trash" [size]="14" /> Quitar ítem</button> }
                     </div>
                   </details>
                 </li>
@@ -277,25 +280,20 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
             </div>
           }
         </section>
-        @if (gAsig(); as g) {
-          <section class="flex flex-col gap-4 rounded-lg border border-line-strong bg-bg-card p-6 shadow-[0_12px_32px_rgb(0_0_0/0.4)] lg:col-span-2" role="dialog" aria-labelledby="ga-title">
-            <div class="flex items-start justify-between gap-3"><h2 id="ga-title" class="text-ui-h5">Asignar ítem · boleto nº {{ g.boleto }}</h2>
-              <button type="button" class="flex size-9 items-center justify-center rounded-sm hover:bg-bg-raised" aria-label="Cerrar" (click)="gAsig.set(null)"><gr-icon name="x" [size]="18" /></button></div>
+        <!-- Ventana modal: se ve donde esté el usuario (antes salía al final de la página, fuera de la pantalla) -->
+        <bo-modal-form [open]="!!gAsig()" (openChange)="!$event && gAsig.set(null)" [title]="'Asignar ítem · boleto nº ' + (gAsig()?.boleto ?? '')" [busy]="guardando()" (enviar)="guardarAsignar()">
+          @if (gAsig(); as g) {
             <p class="text-body-s text-text-tertiary">Sorteo: {{ g.sorteo }}</p>
-            <div class="grid gap-4 sm:grid-cols-2">
-              <gr-field label="Ítem de la rifa" for="ga-item">
-                <select grInput id="ga-item" [(ngModel)]="g.itemId">
-                  @for (it of items() ?? []; track it.id) { <option [value]="it.id">{{ it.nombre }}@if (it.ganador && it.ganador.boleto !== g.boleto) { · ya con ganador nº {{ it.ganador.boleto }} }</option> }
-                </select>
-              </gr-field>
-              <gr-field label="Contacto (email o teléfono)" for="ga-contacto" hint="Para que el equipo organice la entrega"><input grInput id="ga-contacto" [(ngModel)]="g.contacto" maxlength="160" /></gr-field>
-            </div>
-            <div class="flex flex-wrap justify-end gap-3">
-              <button grButton variant="ghost" (click)="gAsig.set(null)">Cancelar</button>
-              <button grButton variant="primary" [loading]="guardando()" [disabled]="!g.itemId" (click)="guardarAsignar()">Asignar ítem</button>
-            </div>
-          </section>
-        }
+            <gr-field label="Ítem de la rifa" for="ga-item">
+              <select grInput id="ga-item" name="ga-item" [(ngModel)]="g.itemId">
+                @for (it of items() ?? []; track it.id) { <option [value]="it.id">{{ it.nombre }}@if (it.ganador && it.ganador.boleto !== g.boleto) { · ya con ganador nº {{ it.ganador.boleto }} }</option> }
+              </select>
+            </gr-field>
+            <gr-field label="Contacto (email o teléfono)" for="ga-contacto" hint="Para que el equipo organice la entrega"><input grInput id="ga-contacto" name="ga-contacto" [(ngModel)]="g.contacto" maxlength="160" /></gr-field>
+          }
+          <button modalActions grButton variant="ghost" type="button" [disabled]="guardando()" (click)="gAsig.set(null)">Cancelar</button>
+          <button modalActions grButton variant="primary" type="submit" [loading]="guardando()" [disabled]="!gAsig()?.itemId">Asignar ítem</button>
+        </bo-modal-form>
       </div>
     </ng-template>
 
@@ -555,6 +553,16 @@ export class SorteoPage {
     this.menuGanador.set("");
     const it = this.itemDe(w.participanteNombre);
     this.gAsig.set({ boleto: w.participanteNombre, sorteo: w.sorteoNombre ?? "", itemId: it?.id ?? (this.items() ?? [])[0]?.id ?? "", contacto: it?.ganador?.nota ?? "" });
+  }
+
+  protected cerrarMenusFuera(ev: Event): void {
+    const dentro = (ev.target as HTMLElement | null)?.closest('details.menu-ganador');
+    document.querySelectorAll('bo-sorteo details.menu-ganador[open]').forEach((d) => { if (d !== dentro) d.removeAttribute('open'); });
+  }
+
+  /** Closes the three-dot menu (a native <details>) of the clicked action. */
+  protected cerrarMenu(ev: Event): void {
+    (ev.target as HTMLElement | null)?.closest('details')?.removeAttribute('open');
   }
 
   protected async guardarAsignar(): Promise<void> {
