@@ -257,9 +257,11 @@ func (s *Svc) guardarBanner(ctx context.Context, cid, dia, id string, b struct {
 	Tier           string `json:"tier"`
 	Dia            string `json:"dia"`
 }) error {
+	// created_at = the millisecond of the stream id (like descargar() for the messages): the history cursor
+	// compares created_at AND the id numerically, and the two have to agree or pages can skip banners.
 	if _, err := s.a.DB.Exec(ctx, `INSERT INTO banners (id, competition_id, dia, banner_id, patrocinador, imagen_url, imagen_movil_url, clic_url, tier, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10/1000.0)) ON CONFLICT DO NOTHING`,
-		id, cid, dia, b.BannerID, b.Patrocinador, b.ImagenUrl, b.ImagenMovilUrl, b.ClicUrl, b.Tier, time.Now().UnixMilli()); err != nil {
+		id, cid, dia, b.BannerID, b.Patrocinador, b.ImagenUrl, b.ImagenMovilUrl, b.ClicUrl, b.Tier, tsDeID(id)); err != nil {
 		s.a.Log.Warn("chat: banner del historial", "cid", cid, "banner", b.BannerID, "err", err)
 	}
 	return nil
