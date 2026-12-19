@@ -20,6 +20,15 @@ import (
 	"github.com/jaivial/grweb/platform/pkg/problem"
 )
 
+// Europe/Madrid: the venue works on Madrid dates (the schedule today, not the server today).
+var madrid = func() *time.Location {
+	l, err := time.LoadLocation("Europe/Madrid")
+	if err != nil {
+		return time.UTC
+	}
+	return l
+}()
+
 // MeetResumen is a prepared meet of the competition.
 type MeetResumen struct {
 	Mesa        string    `json:"mesa"`
@@ -115,7 +124,8 @@ func asignarHorario(meet map[string]any, entradas []map[string]any, links map[in
 	if f, ok := meet["lengthDays"].(float64); ok && f >= 1 {
 		dias = int(f)
 	}
-	nivel := "" // desk of one level, by its key
+	nivel := ""                                       // desk of one level, by its key
+	hoy := time.Now().In(madrid).Format("2006-01-02") // the venue works on Madrid dates
 	if len(niv) == 0 {
 		nivel = nivelMesa(mesa)
 	}
@@ -172,10 +182,14 @@ func asignarHorario(meet map[string]any, entradas []map[string]any, links map[in
 					continue
 				}
 			default:
-				if !porFecha {
+				if porFecha {
+					dia = n
+				} else if d.Fecha >= hoy {
+					// The venue works on the next dates with sessions even when the meet date lags behind (1-day
+					// meets never touch the meet): day by date order, further down.
+				} else {
 					continue
 				}
-				dia = n
 			}
 			s := ses{fecha: d.Fecha, dia: dia, nivel: vario, inicio: x.Inicio}
 			for _, a := range x.Atletas {

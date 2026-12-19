@@ -2,6 +2,7 @@ package openlifter
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -37,6 +38,40 @@ func TestAsignacionesDeHorario(t *testing.T) {
 	}
 }
 
+func TestAsignarHorarioDiaDelMeetAtrasado(t *testing.T) {
+	ana, bea, cara := uuid.New(), uuid.New(), uuid.New()
+	hoy := time.Now().In(madrid).Format("2006-01-02")
+	f, _ := time.Parse("2006-01-02", hoy)
+	manana := f.AddDate(0, 0, 1).Format("2006-01-02")
+	ayer := f.AddDate(0, 0, -1).Format("2006-01-02")
+	filas := []*fila{
+		{EntryID: 1, AtletaID: &ana, Vinculo: "auto", Datos: Entrada{Name: "Ana"}},
+		{EntryID: 2, AtletaID: &bea, Vinculo: "confirmado", Datos: Entrada{Name: "Bea"}},
+		{EntryID: 3, AtletaID: &cara, Vinculo: "confirmado", Datos: Entrada{Name: "Cara"}},
+	}
+	links := map[int]uuid.UUID{1: ana, 2: bea, 3: cara}
+	// Meet de 1 día fechado hoy; el horario publicado tiene ayer, hoy y mañana: la mesa trabaja hoy y
+	// mañana sin tocar el meet (el día sale por orden de fecha desde hoy) y ayer ya no entra.
+	sn := &horarioPublicado{Numero: 9, Dias: []diaHorario{
+		diaAep2(ayer, 9, cara, 3),
+		diaAep2(hoy, 9, ana, 1),
+		diaAep2(manana, 9, bea, 2),
+	}}
+	meet := map[string]any{"date": hoy, "lengthDays": float64(1)}
+	got := asignacionesDeHorario(meet, filas, links, sn, nil, "", nil)
+	quiero := map[int]asignacionHorario{
+		1: {EntryID: 1, Day: 1, Platform: 1, Flight: "A", Lot: 1},
+		2: {EntryID: 2, Day: 1, Platform: 1, Flight: "B", Lot: 2},
+	}
+	if len(got) != len(quiero) {
+		t.Fatalf("asignaciones = %v, quiero %d (la sesión de ayer ya no entra)", got, len(quiero))
+	}
+	for _, a := range got {
+		if q, ok := quiero[a.EntryID]; !ok || a != q {
+			t.Errorf("entrada %d: %+v, quiero %+v", a.EntryID, a, q)
+		}
+	}
+}
 func TestAsignacionesDeHorarioSinHorario(t *testing.T) {
 	ana := uuid.New()
 	filas := []*fila{{EntryID: 1, AtletaID: &ana, Vinculo: "auto", Datos: Entrada{Name: "Ana"}}}
