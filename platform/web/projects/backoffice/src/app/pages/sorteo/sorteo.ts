@@ -257,7 +257,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
                     <p class="min-w-0 truncate text-label-m font-medium">{{ so.nombre }}</p>
                     @if (puede() && so.id) {
                       <div class="flex shrink-0 items-center gap-1">
-                        <button type="button" class="flex size-9 items-center justify-center rounded-sm hover:bg-bg-raised" [disabled]="guardando()" aria-label="Guardar ítems de este sorteo" (click)="guardarLiga(so.id)"><gr-icon name="check" [size]="16" /></button>
+                        <button grButton variant="secondary" size="s" icon="check" [loading]="guardando()" aria-label="Guardar ítems de este sorteo" (click)="guardarLiga(so.id)">Guardar</button>
                         <button type="button" class="flex size-9 items-center justify-center rounded-sm text-error hover:bg-bg-raised" aria-label="Eliminar este sorteo" (click)="borrarSorteo(so.id)"><gr-icon name="trash" [size]="16" /></button>
                       </div>
                     }
