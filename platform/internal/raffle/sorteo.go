@@ -762,6 +762,7 @@ func (s *Svc) registerGanadores() {
 
 	type GanadorPublico struct {
 		Nombre string    `json:"nombre"`
+		Item   string    `json:"item,omitempty"`
 		En     time.Time `json:"en"`
 	}
 	type GanadoresSorteoPublico struct {
@@ -793,8 +794,9 @@ func (s *Svc) registerGanadores() {
 			}
 			out.Visible = visible
 			if visible {
-				rows, err := s.a.DB.Query(ctx, `SELECT s.id, s.nombre, r.participante_nombre, r.created_at
-					FROM sorteos s JOIN sorteo_resultados r ON r.sorteo_id = s.id AND r.competition_id = s.competition_id
+				rows, err := s.a.DB.Query(ctx, `SELECT s.id, s.nombre, r.participante_nombre, r.created_at,
+					COALESCE((SELECT it.nombre FROM rifa_items it WHERE it.competition_id = s.competition_id AND it.ganador_boleto = r.participante_nombre ORDER BY it.ganador_at DESC LIMIT 1), "") AS item
+				FROM sorteos s JOIN sorteo_resultados r ON r.sorteo_id = s.id AND r.competition_id = s.competition_id
 					WHERE s.competition_id = $1 ORDER BY s.orden, r.created_at DESC, r.id DESC`, c.ID)
 				if err != nil {
 					return nil, err
@@ -804,9 +806,9 @@ func (s *Svc) registerGanadores() {
 				ordenID := []uuid.UUID{}
 				for rows.Next() {
 					var id uuid.UUID
-					var nombre, ganador string
+					var nombre, ganador, item string
 					var en time.Time
-					if err := rows.Scan(&id, &nombre, &ganador, &en); err != nil {
+					if err := rows.Scan(&id, &nombre, &ganador, &en, &item); err != nil {
 						return nil, err
 					}
 					g := porID[id]
@@ -816,7 +818,7 @@ func (s *Svc) registerGanadores() {
 						ordenID = append(ordenID, id)
 					}
 					if len(g.Ganadores) < 10 { // latest 10: the draw history stays in the backoffice
-						g.Ganadores = append(g.Ganadores, GanadorPublico{Nombre: nombrePublico(ganador), En: en})
+						g.Ganadores = append(g.Ganadores, GanadorPublico{Nombre: nombrePublico(ganador), Item: item, En: en})
 					}
 				}
 				if err := rows.Err(); err != nil {

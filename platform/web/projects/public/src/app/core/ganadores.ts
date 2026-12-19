@@ -8,7 +8,7 @@ import { COMPETITION_SLUG } from "./competition";
 import { I18n } from "./i18n";
 
 /** One winner: first name + initial (the venue's full name never reaches the web). */
-export interface GanadorSorteo { nombre: string; en: string }
+export interface GanadorSorteo { nombre: string; item?: string; en: string }
 export interface GanadoresSorteo { id: string; nombre: string; ganadores: GanadorSorteo[] }
 export interface Ganadores { visible: boolean; sorteos: GanadoresSorteo[] }
 
@@ -97,7 +97,10 @@ const T = {
                   @for (w of s.ganadores; track w.en) {
                     <li class="flex min-w-0 items-center gap-3 rounded-sm bg-white/5 px-3 py-2">
                       <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent/12 text-accent-text"><gr-icon name="trophy" [size]="16" /></span>
-                      <span class="min-w-0 flex-1 truncate text-label-m">{{ w.nombre }}</span>
+                      <span class="min-w-0 flex-1 flex flex-col">
+                        <span class="truncate text-label-m">{{ w.nombre }}</span>
+                        @if (w.item) { <span class="flex items-center gap-1 truncate text-body-xs text-text-tertiary"><gr-icon name="gift" [size]="12" />{{ w.item }}</span> }
+                      </span>
                       <span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ hora(w.en) }}</span>
                     </li>
                   }
