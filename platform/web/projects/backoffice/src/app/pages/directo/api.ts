@@ -74,6 +74,10 @@ export class DirectoApi {
   corregir(cid: string, id: string, b: { votos?: string; renuncia?: boolean; peso?: number; motivo: string }): Promise<Mesa> {
     return firstValueFrom(this.http.post<Mesa>(`${this.b(cid)}/intentos/${id}/correccion`, b));
   }
+  /** Borrar un intento (escrito o juzgado): desaparece de la mesa y de la web; queda en la auditoría. */
+  borrarIntento(cid: string, id: string, motivo?: string): Promise<Mesa> {
+    return firstValueFrom(this.http.delete<Mesa>(`${this.b(cid)}/intentos/${id}`, { body: { motivo } }));
+  }
   /** Retransmisión (Figma 57): only the broadcast, its replay and whether /en-directo shows it. */
   retransmision(cid: string, version: number, b: { streamUrl: string; replayUrl: string; visible: boolean; home: boolean; tarimaVisible: boolean }): Promise<Mesa> {
     return firstValueFrom(this.http.put<Mesa>(`${this.b(cid)}/retransmision`, b, { headers: new HttpHeaders({ 'If-Match': `"${version}"` }) }));

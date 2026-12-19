@@ -728,6 +728,44 @@ func (s *Svc) registerMesa() {
 			return despues(ctx, in.CID)
 		})
 
+	type borrarIntentoIn struct {
+		CID  uuid.UUID `path:"cid"`
+		ID   uuid.UUID `path:"id"`
+		Body struct {
+			Motivo string `json:"motivo,omitempty" doc:"Motivo del borrado (queda en la auditoria)"`
+		}
+	}
+	huma.Register(api, huma.Operation{OperationID: `directo-intento-borrar`, Method: http.MethodDelete, Path: base + `/intentos/{id}`, Summary: `Borrar un intento (escrito o juzgado): desaparece de la mesa y de la web`, Tags: tagDirecto, Security: bearer},
+		func(ctx context.Context, in *borrarIntentoIn) (*mesaOut, error) {
+			if err := operar(ctx, in.CID); err != nil {
+				return nil, err
+			}
+			if err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+				if _, err := s.estado(ctx, tx, in.CID, true); err != nil {
+					return err
+				}
+				var it intento
+				err := tx.QueryRow(ctx, `SELECT atleta_id, sesion_id, movimiento, numero, peso::float8, votos, resultado FROM intentos WHERE competition_id = $1 AND id = $2`, in.CID, in.ID).
+					Scan(&it.AtletaID, &it.SesionID, &it.Mov, &it.Numero, &it.Peso, &it.Votos, &it.Resultado)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return problem.NotFound("Intento no encontrado.")
+				}
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `DELETE FROM intentos WHERE competition_id = $1 AND id = $2`, in.CID, in.ID); err != nil {
+					return err
+				}
+				if err := evento(ctx, tx, in.CID, `directo.intento`, map[string]any{`sesionId`: it.SesionID, `movimiento`: it.Mov, `numero`: it.Numero, `borrado`: true}); err != nil {
+					return err
+				}
+				return events.Enqueue(ctx, tx, events.New(ctx, `directo.intento_borrado`, map[string]any{`intentoId`: in.ID, `atletaId`: it.AtletaID, `movimiento`: movNombre[it.Mov], `numero`: it.Numero, `peso`: it.Peso, `resultado`: it.Resultado, `motivo`: strings.TrimSpace(in.Body.Motivo), `por`: actor(ctx)},
+					events.Competition(in.CID.String()), events.ForPermission(`directo.operar`), events.Subject(`intento:`+in.ID.String())))
+			}); err != nil {
+				return nil, err
+			}
+			return despues(ctx, in.CID)
+		})
 	// The arena screen: its signed URL and whether it is online.
 	type pantallaOut struct {
 		Body struct {

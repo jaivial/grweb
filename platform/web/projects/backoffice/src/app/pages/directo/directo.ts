@@ -215,6 +215,7 @@ const JUECES = ['Lateral 1', 'Central', 'Lateral 2'];
             <gr-field label="Motivo (obligatorio)" [error]="corrErr()"><input grInput name="motivo" [(ngModel)]="c.motivo" placeholder="Lateral 2 marcó rojo por error" maxlength="200" /></gr-field>
           </div>
           <div class="mt-6 flex justify-end gap-2">
+            <button type="button" grButton variant="ghost" class="mr-auto text-error" [disabled]="guardando() === 'borrar'" (click)="borrarIntento()"><gr-icon name="trash" [size]="14" /> Borrar intento</button>
             <button type="button" grButton variant="ghost" (click)="corr.set(null)">Cancelar</button>
             <button type="submit" grButton variant="primary" [loading]="guardando() === 'corr'">Guardar corrección</button>
           </div>
@@ -230,6 +231,7 @@ const JUECES = ['Lateral 1', 'Central', 'Lateral 2'];
           <gr-field label="Peso (kg)" class="mt-4" [error]="declErr()"><input grInput type="number" step="0.5" name="peso" class="font-mono" [(ngModel)]="d.peso" autofocus /></gr-field>
           <label class="mt-3 flex items-center gap-2 text-body-s"><input type="checkbox" class="size-4 accent-[#c42b3e]" name="record" [(ngModel)]="d.record" /> Intento de récord (incrementos de 0,5 kg)</label>
           <div class="mt-6 flex justify-end gap-2">
+            <button type="button" grButton variant="ghost" class="mr-auto text-error" [disabled]="guardando() === 'borrar'" (click)="borrarIntento()"><gr-icon name="trash" [size]="14" /> Borrar intento</button>
             <button type="button" grButton variant="ghost" (click)="decl.set(null)">Cancelar</button>
             <button type="submit" grButton variant="primary" [loading]="guardando() === 'decl'">Guardar</button>
           </div>
@@ -493,6 +495,26 @@ export class DirectoPage {
     }
   }
 
+  protected async borrarIntento(): Promise<void> {
+	  const c = this.corr();
+	  const d = this.decl();
+	  const id = c ? c.it.id : d ? d.fila.intentos[d.mov][d.n - 1]?.id : undefined;
+	  if (!id) return;
+	  const nombre = c?.fila.nombre ?? d?.fila.nombre ?? "el atleta";
+	  if (!(await this.confirm.ask({ title: "Borrar el intento", text: "Desaparece de la mesa y de la web. Queda en la auditoria.", confirm: "Borrar" }))) return;
+	  this.guardando.set("borrar");
+	  try {
+	    this.aplicar(await this.api.borrarIntento(this.cid(), id, c?.motivo));
+	    this.corr.set(null);
+	    this.decl.set(null);
+	  } catch (e) {
+	    const msg = errText(e, "No se pudo borrar el intento.");
+	    if (c) this.corrErr.set(msg); else this.declErr.set(msg);
+	  } finally {
+	    this.guardando.set("");
+	  }
+
+  }
   protected async guardarPeso(): Promise<void> {
     const a = this.mesa()?.actual;
     const p = Number(this.pesoActual());
