@@ -173,6 +173,12 @@ func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identida
 		if f == nil {
 			return nil
 		}
+		// Las entradas que el operador ha marcado «ignorado» (duplicados de una importación de Excel, por
+		// ejemplo) no salen en la cola: se quedan pendientes para siempre y congelan la lista. El que está en
+		// barra se muestra sea lo que sea: es la verdad de la plataforma.
+		if !enPlata && f.Vinculo == "ignorado" {
+			return nil
+		}
 		d := &f.Datos
 		kg := map[string][]float64{"S": d.SquatKg, "B": d.BenchKg, "D": d.DeadliftKg}[lift]
 		peso := 0.0
