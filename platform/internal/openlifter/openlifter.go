@@ -587,7 +587,11 @@ func (s *Svc) aplicar(ctx context.Context, cid uuid.UUID, mesa, por string, fila
 				}
 			}
 		}
-		if its := intentosDe(&f.Datos); len(its) > 0 {
+		// an athlete whose attempts were all cleared is sent with none, so the live removes the judged ones too
+		if its := intentosDe(&f.Datos); len(its) > 0 || f.IntentosHash != "" {
+			if its == nil {
+				its = []intentoOL{}
+			}
 			if h := huella(its); h != f.IntentosHash {
 				lote = append(lote, atletaOL{*f.AtletaID, its})
 				nuevosIntentos[f.EntryID] = h
