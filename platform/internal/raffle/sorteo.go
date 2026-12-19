@@ -641,6 +641,7 @@ func (s *Svc) registerGanadores() {
 			if err := s.a.DB.QueryRow(ctx, `SELECT COALESCE(sorteo_ganadores_visibles, false) FROM rifa_config WHERE competition_id = $1`, c.ID).Scan(&visible); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, err
 			}
+			out.Visible = visible
 			if visible {
 				rows, err := s.a.DB.Query(ctx, `SELECT s.id, s.nombre, r.participante_nombre, r.created_at
 					FROM sorteos s JOIN sorteo_resultados r ON r.sorteo_id = s.id AND r.competition_id = s.competition_id
@@ -711,5 +712,31 @@ func (s *Svc) registerGanadores() {
 			out := &visibleOut{}
 			out.Body.Visible = in.Body.Visible
 			return out, nil
+		})
+
+	type ganadorBorrarIn struct {
+		CID uuid.UUID `path:"cid"`
+		ID  uuid.UUID `path:"id"`
+	}
+	huma.Register(api, huma.Operation{OperationID: "sorteo-ganador-borrar", Method: http.MethodDelete, Path: base + "/ganadores/{id}", Summary: "Quitar un ganador del historial del sorteo", Tags: tagSorteo, Security: bearer, Middlewares: huma.Middlewares{autenticado}},
+		func(ctx context.Context, in *ganadorBorrarIn) (*struct{}, error) {
+			if err := permitirSorteo(ctx, in.CID, "sorteo.gestionar"); err != nil {
+				return nil, err
+			}
+			err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+				var nombre string
+				if err := tx.QueryRow(ctx, `DELETE FROM sorteo_resultados WHERE id = $1 AND competition_id = $2 RETURNING participante_nombre`, in.ID, in.CID).Scan(&nombre); err != nil {
+					if errors.Is(err, pgx.ErrNoRows) {
+						return problem.New(http.StatusNotFound, "GANADOR_NO_ENCONTRADO", "El ganador ya no está en el historial del sorteo.")
+					}
+					return err
+				}
+				return events.Enqueue(ctx, tx, events.New(ctx, "sorteo.ganadores", map[string]any{"borrado": nombre},
+					events.Competition(in.CID.String()), events.Audience(events.Public), events.Subject("sorteo")))
+			})
+			if err != nil {
+				return nil, err
+			}
+			return &struct{}{}, nil
 		})
 }

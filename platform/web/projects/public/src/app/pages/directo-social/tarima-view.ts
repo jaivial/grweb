@@ -285,7 +285,7 @@ export class TarimaView {
   protected readonly peso = (v: number) => (v > 0 ? pesoIntento(v, this.i18n.lang()) : '—');
 
   /**
-   * After the verdict, the judged attempt stays on screen for 2 s (with its LIFT / NO LIFT chip), counted from the
+   * After the verdict, the judged attempt stays on screen for 5 s (with its LIFT / NO LIFT chip), counted from the
    * moment THIS page receives it: comparing juzgadoAt (server clock) with the visitor's clock breaks on devices
    * whose time drifts (an 8 s slow phone turned the 2 s hold into ~10 s of «LIFT» on screen).
    */
@@ -297,7 +297,7 @@ export class TarimaView {
   });
   private readonly mostrandoUltimo = computed(() => {
     const clave = this.recibidoClave();
-    return clave !== '' && clave === this.ultimoClave() && this.ahora() - this.recibidoEn() < 2000;
+    return clave !== '' && clave === this.ultimoClave() && this.ahora() - this.recibidoEn() < 5000;
   });
   protected readonly enTarima = computed<EnPlataforma | undefined>(() => {
     const d = this.directo();

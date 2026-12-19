@@ -63,6 +63,11 @@ export class SorteoApi {
     await firstValueFrom(this.http.put(`${this.b(cid)}/ganadores/visible`, { visible }));
   }
 
+  /** Quits one winner from the draw history (the row is removed for good). */
+  async borrarGanador(cid: string, id: string): Promise<void> {
+    await firstValueFrom(this.http.delete(`${this.b(cid)}/ganadores/${id}`));
+  }
+
   async sorteos(cid: string): Promise<SorteoItem[]> {
     return (await firstValueFrom(this.http.get<{ items: SorteoItem[] | null }>(`${this.b(cid)}/sorteos`))).items ?? [];
   }
