@@ -168,7 +168,7 @@ func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identida
 	for _, f := range filas {
 		por[f.EntryID] = f
 	}
-	item := func(x TurnoEntrada) map[string]any {
+	item := func(x TurnoEntrada, enPlata bool) map[string]any {
 		f := por[x.EntryID]
 		if f == nil {
 			return nil
@@ -183,6 +183,19 @@ func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identida
 			}
 		}
 		m := map[string]any{"nombre": d.Name, "sexo": d.Sex, "categoria": categoriaOL(d.IntendedWeightClassKg), "movimiento": movDe[lift], "numero": x.Numero, "peso": peso}
+		if enPlata {
+			// The verdict of the lifter on the platform: the lights follow the desk for lifters without a GR Cup
+			// profile (or of another sesion of a mixed group), whose verdicts never reach the intentos of the
+			// sesion the live shows.
+			if st := statusDe(d, lift); x.Numero-1 < len(st) {
+				switch st[x.Numero-1] {
+				case 1:
+					m["resultado"] = "valido"
+				case -1:
+					m["resultado"] = "nulo"
+				}
+			}
+		}
 		if f.AtletaID != nil && (f.Vinculo == "auto" || f.Vinculo == "confirmado") && ids[*f.AtletaID] != nil {
 			m["atletaId"] = *f.AtletaID
 		}
@@ -190,13 +203,13 @@ func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identida
 	}
 	out := map[string]any{"siguientes": []map[string]any{}}
 	if t.Actual != nil {
-		if m := item(*t.Actual); m != nil {
+		if m := item(*t.Actual, true); m != nil {
 			out["actual"] = m
 		}
 	}
 	sig := []map[string]any{}
 	for _, x := range t.Siguientes {
-		if m := item(x); m != nil && len(sig) < 10 {
+		if m := item(x, false); m != nil && len(sig) < 10 {
 			sig = append(sig, m)
 		}
 	}

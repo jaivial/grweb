@@ -65,6 +65,10 @@ type TurnoAtletaOL struct {
 	Movimiento string     `json:"movimiento" enum:"sq,bp,dl"`
 	Numero     int        `json:"numero" minimum:"1" maximum:"3"`
 	Peso       float64    `json:"peso" minimum:"0" maximum:"600"`
+	// Resultado of that attempt as the desk has it (OpenLifter only knows good / no lift): it carries the lights
+	// for lifters without a GR Cup profile, or of another sesion of a mixed group, whose verdicts never reach the
+	// intentos of the sesion the live shows.
+	Resultado string `json:"resultado,omitempty" enum:"valido,nulo"`
 }
 
 // TurnoOL is the desk's lifting order.
@@ -78,9 +82,21 @@ type turnoMesa struct {
 	Sesion     uuid.UUID `json:"sesion"`
 	Movimiento string    `json:"movimiento"`
 	Turno      TurnoOL   `json:"turno"`
+	// When the lifter on the platform has a verdict from the desk, when the live stored it (the frontend holds
+	// the chip for 8 s from this moment; a re-sent identical turno never refreshes it).
+	JuzgadoAt *time.Time `json:"juzgadoAt,omitempty"`
 }
 
 func (s *Svc) turnoKey(cid uuid.UUID) string { return s.a.Keys.Of("live", "turno-mesa", cid.String()) }
+
+// juzgadoDe stamps the moment the desk's verdict arrived (nil while the lifter on the platform is still lifting).
+func juzgadoDe(t *TurnoOL) *time.Time {
+	if t.Actual == nil || t.Actual.Resultado == "" {
+		return nil
+	}
+	n := time.Now()
+	return &n
+}
 
 // guardarTurno keeps the desk's order of the sesion its group resolved to and, when it changed, bumps the live
 // version and emits directo.turno so /en-directo and the arena screen refetch. Only while the live shows that sesion:
@@ -90,7 +106,7 @@ func (s *Svc) guardarTurno(ctx context.Context, cid, sesion uuid.UUID, t *TurnoO
 	if err != nil || e.Fase != "en_directo" || e.SesionID == nil || *e.SesionID != sesion {
 		return
 	}
-	v, err := json.Marshal(turnoMesa{Sesion: *e.SesionID, Movimiento: e.Movimiento, Turno: *t})
+	v, err := json.Marshal(turnoMesa{Sesion: *e.SesionID, Movimiento: e.Movimiento, Turno: *t, JuzgadoAt: juzgadoDe(t)})
 	if err != nil {
 		return
 	}
@@ -176,7 +192,9 @@ func (s *Svc) guardarRachaSeguimiento(ctx context.Context, cid uuid.UUID, r *rac
 }
 
 // leerTurno is the desk's order when it belongs to the sesion and lift the live shows.
-func (s *Svc) leerTurno(ctx context.Context, cid, sesion uuid.UUID, mov string) *TurnoOL {
+// leerTurno is the desk's order (with the verdict's timestamp, when carried) when it belongs to the sesion and
+// lift the live shows.
+func (s *Svc) leerTurno(ctx context.Context, cid, sesion uuid.UUID, mov string) *turnoMesa {
 	v, err := s.a.Redis.Get(ctx, s.turnoKey(cid)).Bytes()
 	if err != nil {
 		return nil
@@ -185,7 +203,7 @@ func (s *Svc) leerTurno(ctx context.Context, cid, sesion uuid.UUID, mov string) 
 	if json.Unmarshal(v, &t) != nil || t.Sesion != sesion || t.Movimiento != mov {
 		return nil
 	}
-	return &t.Turno
+	return &t
 }
 
 // AvisoOL is something that could not be applied.

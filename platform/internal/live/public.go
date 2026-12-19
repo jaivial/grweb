@@ -53,7 +53,7 @@ type Directo struct {
 	Ronda      int            `json:"ronda"`
 	TurnoAt    *time.Time     `json:"turnoAt,omitempty"`
 	Actual     *EnPlataforma  `json:"actual,omitempty"`
-	Ultimo     *EnPlataforma  `json:"ultimo,omitempty" doc:"Último intento juzgado de la sesión"`
+	Ultimo     *EnPlataforma  `json:"ultimo,omitempty" doc:"Último intento juzgado (de la sesión; el de la mesa para atletas sin perfil de la competición o de otra sesión del grupo mezclado)"`
 	Siguientes []EnPlataforma `json:"siguientes"`
 	// The provisional ranking of the categories of the current sesion.
 	Clasificacion []Categoria `json:"clasificacion"`
@@ -170,17 +170,19 @@ func (s *Svc) directoPublico(ctx context.Context, c compref.Comp) (*Directo, err
 				}
 			}
 			// The OpenLifter desk runs this sesion and lift: its order wins, lifters without a GR Cup profile included.
+			var mesa *turnoMesa
 			if tm := s.leerTurno(ctx, c.ID, f.ID, e.Movimiento); tm != nil && e.Fase == "en_directo" {
+				mesa = tm
 				d.Actual, d.Siguientes = nil, []EnPlataforma{}
-				if tm.Actual != nil {
-					d.Actual = desdeMesa(p, tm.Actual)
-					d.Ronda = tm.Actual.Numero
+				if tm.Turno.Actual != nil {
+					d.Actual = desdeMesa(p, tm.Turno.Actual)
+					d.Ronda = tm.Turno.Actual.Numero
 				}
-				for i := range tm.Siguientes {
+				for i := range tm.Turno.Siguientes {
 					if len(d.Siguientes) == 3 {
 						break
 					}
-					d.Siguientes = append(d.Siguientes, *desdeMesa(p, &tm.Siguientes[i]))
+					d.Siguientes = append(d.Siguientes, *desdeMesa(p, &tm.Turno.Siguientes[i]))
 				}
 			}
 			// last judged attempt of this sesion (lights on the screen)
@@ -198,6 +200,18 @@ func (s *Svc) directoPublico(ctx context.Context, c compref.Comp) (*Directo, err
 				u := enPlataforma(p.Atletas[last.AtletaID], last.Mov, last.Numero, last.Peso)
 				u.Votos, u.Resultado, u.JuzgadoAt = last.Votos, last.Resultado, last.JuzgadoAt
 				d.Ultimo = u
+			}
+			// The lifter on the platform owns the lights when the desk carries their verdict: a lifter without a GR
+			// Cup profile, or of another sesion of a mixed group, never reaches the intentos of this sesion (the
+			// intentos-based ultimo would stay on an older athlete of the sesion while the judge keeps pressing).
+			if mesa != nil && mesa.Turno.Actual != nil && mesa.Turno.Actual.Resultado != "" {
+				propia := last != nil && mesa.Turno.Actual.AtletaID != nil && last.AtletaID == *mesa.Turno.Actual.AtletaID &&
+					last.Mov == mesa.Turno.Actual.Movimiento && last.Numero == mesa.Turno.Actual.Numero
+				if !propia {
+					u := desdeMesa(p, mesa.Turno.Actual)
+					u.Resultado, u.JuzgadoAt = mesa.Turno.Actual.Resultado, mesa.JuzgadoAt
+					d.Ultimo = u
+				}
 			}
 			seen := map[string]bool{}
 			for _, x := range f.Atletas {
