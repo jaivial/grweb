@@ -522,7 +522,7 @@ export class SorteoPage {
   protected abrirAsignar(w: ResultadoSorteo): void {
     this.menuGanador.set("");
     const it = this.itemDe(w.participanteNombre);
-    this.gAsig.set({ boleto: w.participanteNombre, sorteo: w.sorteoNombre ?? "", itemId: it?.id ?? "", contacto: it?.ganador?.nota ?? "" });
+    this.gAsig.set({ boleto: w.participanteNombre, sorteo: w.sorteoNombre ?? "", itemId: it?.id ?? (this.items() ?? [])[0]?.id ?? "", contacto: it?.ganador?.nota ?? "" });
   }
 
   protected async guardarAsignar(): Promise<void> {
