@@ -22,6 +22,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { NoEncontrada } from '../layout/no-encontrada';
 import { Campeonato, fechasHero } from './campeonato';
 import { SecMontaje } from './montaje';
+import { GrSecGanadores } from '../core/ganadores';
 import { HeroTrophy } from './hero-trophy';
 import {
   SecAfiliaciones, SecAlta, SecAtletas, SecCategorias, SecEntradas, SecFaq, SecHorarios, SecLocalizacion, SecOrganizacion,
@@ -70,7 +71,7 @@ const T = {
 @Component({
   selector: 'gr-home',
   imports: [Navbar, Footer, CookiesBanner, VideoConsentido, NgTemplateOutlet, GrAlert, GrIcon, RouterLink, LocPipe, HeroTrophy, Campeonato, SecMontaje, SecAlta, SecEntradas, SecAtletas, SecPremios, SecOrganizacion, SecAfiliaciones,
-    SecSorteo, SecPorra, SecFantasy, SecCategorias, SecHorarios, SecLocalizacion, SecFaq, SecCompeticiones],
+    SecSorteo, SecPorra, SecFantasy, SecCategorias, SecHorarios, SecLocalizacion, SecFaq, SecCompeticiones, GrSecGanadores],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let h = cms();
@@ -81,6 +82,8 @@ const T = {
       <gr-campeonato [comp]="c" [titulo]="$any(h?.secciones?.['campeonato']?.['titulo']) || t().campeonato"
         [subtitulo]="$any(h?.secciones?.['campeonato']?.['subtitulo']) || ''" [aviso]="$any(h?.secciones?.['campeonato']?.['aviso']) || ''" [fechas]="heroFechas()" [lugar]="heroLugar()"
         [patrocinadores]="h && h.orden.includes('patrocinadores') ? h.patrocinadores : []" [tituloPatrocinadores]="$any(h?.secciones?.['patrocinadores']?.['titulo']) || ''" />
+      <!-- Ganadores del sorteo presencial: oculto hasta que el backoffice los publica (stream público, en directo) -->
+      <gr-sec-ganadores />
       <!-- BIZ-166 «Cómo será nuestro campeonato»: conceptual set-up clips (posters only until the user presses play) -->
       @defer (on viewport; hydrate on viewport) { <gr-sec-montaje /> } @placeholder { <div id="montaje" class="min-h-[900px] md:min-h-[1200px]"></div> } @error {}
       @if (enVivo(); as v) {

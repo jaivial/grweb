@@ -553,6 +553,11 @@ func (s *Svc) registerSorteo() {
 					res.ID, in.CID, sid, res.ParticipanteID, res.ParticipanteNombre, res.Total, res.Actor).Scan(&res.CreatedAt); err != nil {
 					return err
 				}
+				// The web (home + /sorteo) follows the winners in real time over the public stream.
+				if err := events.Enqueue(ctx, tx, events.New(ctx, "sorteo.ganadores", map[string]any{"sorteoId": sid.String(), "ganador": res.ParticipanteNombre},
+					events.Competition(in.CID.String()), events.Audience(events.Public), events.Subject("sorteo"))); err != nil {
+					return err
+				}
 				return events.Enqueue(ctx, tx, events.New(ctx, "sorteo.realizado", res,
 					events.Competition(in.CID.String()), events.ForPermission("sorteo.sortear"), events.Subject("sorteo")))
 			}); err != nil {
@@ -594,6 +599,117 @@ func (s *Svc) registerSorteo() {
 			out := &historialOut{Body: &struct {
 				Items []ResultadoSorteo `json:"items"`
 			}{Items: items}}
+			return out, nil
+		})
+}
+
+// registerGanadores publishes the winners of the on-site draws for the web (home + /sorteo) and the switch that
+// shows or hides them. Both changes travel as the public event `sorteo.ganadores`: the pages refetch on it, so a
+// draw or a flip of the switch is on screen in real time.
+func (s *Svc) registerGanadores() {
+	api := s.a.API
+	base := "/api/admin/competiciones/{cid}/sorteo"
+
+	type GanadorPublico struct {
+		Nombre string    `json:"nombre"`
+		En     time.Time `json:"en"`
+	}
+	type GanadoresSorteoPublico struct {
+		ID        string           `json:"id"`
+		Nombre    string           `json:"nombre"`
+		Ganadores []GanadorPublico `json:"ganadores"`
+	}
+	type GanadoresPublico struct {
+		Visible bool                     `json:"visible" doc:"El backoffice muestra los ganadores en la web"`
+		Sorteos []GanadoresSorteoPublico `json:"sorteos"`
+	}
+	type ganadoresPub struct {
+		CacheControl string            `header:"Cache-Control"`
+		Body         *GanadoresPublico `json:"body"`
+	}
+
+	huma.Register(api, huma.Operation{OperationID: "sorteo-ganadores-publico", Method: http.MethodGet, Path: "/api/competiciones/{slug}/sorteo/ganadores", Summary: "Ganadores de los sorteos presenciales, por sorteo (si son visibles)", Tags: tagSorteo},
+		func(ctx context.Context, in *struct {
+			Slug string `path:"slug" pattern:"^[a-z0-9-]{2,41}$"`
+		}) (*ganadoresPub, error) {
+			c, err := s.comps.Public(ctx, in.Slug)
+			if err != nil {
+				return nil, err
+			}
+			out := &GanadoresPublico{Sorteos: []GanadoresSorteoPublico{}}
+			var visible bool
+			if err := s.a.DB.QueryRow(ctx, `SELECT COALESCE(sorteo_ganadores_visibles, false) FROM rifa_config WHERE competition_id = $1`, c.ID).Scan(&visible); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, err
+			}
+			if visible {
+				rows, err := s.a.DB.Query(ctx, `SELECT s.id, s.nombre, r.participante_nombre, r.created_at
+					FROM sorteos s JOIN sorteo_resultados r ON r.sorteo_id = s.id AND r.competition_id = s.competition_id
+					WHERE s.competition_id = $1 ORDER BY s.orden, r.created_at DESC, r.id DESC`, c.ID)
+				if err != nil {
+					return nil, err
+				}
+				defer rows.Close()
+				porID := map[uuid.UUID]*GanadoresSorteoPublico{}
+				ordenID := []uuid.UUID{}
+				for rows.Next() {
+					var id uuid.UUID
+					var nombre, ganador string
+					var en time.Time
+					if err := rows.Scan(&id, &nombre, &ganador, &en); err != nil {
+						return nil, err
+					}
+					g := porID[id]
+					if g == nil {
+						g = &GanadoresSorteoPublico{ID: id.String(), Nombre: nombre, Ganadores: []GanadorPublico{}}
+						porID[id] = g
+						ordenID = append(ordenID, id)
+					}
+					if len(g.Ganadores) < 10 { // latest 10: the draw history stays in the backoffice
+						g.Ganadores = append(g.Ganadores, GanadorPublico{Nombre: nombrePublico(ganador), En: en})
+					}
+				}
+				if err := rows.Err(); err != nil {
+					return nil, err
+				}
+				for _, id := range ordenID {
+					out.Sorteos = append(out.Sorteos, *porID[id])
+				}
+			}
+			return &ganadoresPub{CacheControl: "no-cache", Body: out}, nil
+		})
+
+	type visibleIn struct {
+		CID  uuid.UUID `path:"cid"`
+		Body struct {
+			Visible bool `json:"visible"`
+		}
+	}
+	type visibleOut struct {
+		Body struct {
+			Visible bool `json:"visible"`
+		}
+	}
+	huma.Register(api, huma.Operation{OperationID: "sorteo-ganadores-visible", Method: http.MethodPut, Path: base + "/ganadores/visible", Summary: "Mostrar u ocultar los ganadores de los sorteos en la web", Tags: tagSorteo, Security: bearer, Middlewares: huma.Middlewares{autenticado}},
+		func(ctx context.Context, in *visibleIn) (*visibleOut, error) {
+			if err := permitirSorteo(ctx, in.CID, "sorteo.gestionar"); err != nil {
+				return nil, err
+			}
+			err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, `INSERT INTO rifa_config (competition_id) VALUES ($1) ON CONFLICT DO NOTHING`, in.CID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE rifa_config SET sorteo_ganadores_visibles = $2, version = version + 1, updated_por = $3, updated_at = now() WHERE competition_id = $1`,
+					in.CID, in.Body.Visible, actor(ctx)); err != nil {
+					return err
+				}
+				return events.Enqueue(ctx, tx, events.New(ctx, "sorteo.ganadores", map[string]any{"visible": in.Body.Visible},
+					events.Competition(in.CID.String()), events.Audience(events.Public), events.Subject("sorteo")))
+			})
+			if err != nil {
+				return nil, err
+			}
+			out := &visibleOut{}
+			out.Body.Visible = in.Body.Visible
 			return out, nil
 		})
 }
