@@ -326,7 +326,7 @@ export class SorteoPage {
   protected readonly fechaLarga = fechaSorteo;
   protected readonly aLocal = aLocal;
   private readonly todosLosTabs: { v: Tab; l: string }[] = [{ v: 'participantes', l: 'Participantes' }, { v: 'sortear', l: 'Sortear' }, { v: 'items', l: 'Items' }, { v: 'config', l: 'Configuración' }, { v: 'ganadores', l: 'Ganadores' }, { v: 'historial', l: 'Historial' }, { v: 'premios', l: 'Premios de juegos' }, { v: 'resultados', l: 'Resultados' }];
-  protected readonly tabs = computed(() => (this.soloSorteo() ? this.todosLosTabs.filter((t) => t.v === 'participantes' || t.v === 'sortear') : this.todosLosTabs));
+  protected readonly tabs = computed(() => (this.soloSorteo() ? this.todosLosTabs.filter((t) => t.v === 'participantes' || t.v === 'sortear' || t.v === 'ganadores') : this.todosLosTabs));
   protected readonly sorteos = signal<SorteoItem[] | null | undefined>(undefined);
   protected readonly sorteoId = signal('');
   protected readonly items = signal<RifaItem[] | null | undefined>(undefined);
@@ -418,7 +418,11 @@ export class SorteoPage {
       const soloSorteo = this.soloSorteo();
       untracked(() => {
         void this.cargarSorteos();
-        if (soloSorteo) return; // this role only has Participantes and Sortear (no Rifa/items/config APIs)
+        if (soloSorteo) { // el rol Sorteo gestiona participantes, sortear y la pestaña Ganadores (items + asignación)
+          void this.cargar(false);
+          if (this.tab() === 'ganadores') void this.cargarGanadoresSorteos();
+          return;
+        }
         void this.cargar();
         void this.cargarBloqueo();
         if (this.tab() === 'historial') void this.cargarHistorial();
@@ -547,7 +551,7 @@ export class SorteoPage {
     }
   }
   protected ir(t: Tab): void {
-    if (this.soloSorteo() && t !== 'participantes' && t !== 'sortear') t = 'participantes';
+    if (this.soloSorteo() && t !== 'participantes' && t !== 'sortear' && t !== 'ganadores') t = 'participantes';
     this.editando.set(null);
     this.gItem.set(null);
     this.gAsig.set(null);
