@@ -77,6 +77,7 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	s.registerPadron()
 	s.registerPreparadas()
 	s.registerHorario()
+	s.registerCRUD()
 	a.Go(s.trabajadorOficiales)
 	return nil
 }
@@ -770,15 +771,7 @@ func (s *Svc) register() {
 
 	type syncIn struct {
 		CID  uuid.UUID `path:"cid"`
-		Body struct {
-			Mesa        string         `json:"mesa" minLength:"1" maxLength:"120" doc:"Clave de la competición de OpenLifter (nombre y fecha)"`
-			Dispositivo string         `json:"dispositivo" maxLength:"64" doc:"Identificador del navegador de la mesa"`
-			Rev         int64          `json:"rev" minimum:"0" doc:"Revisión creciente de este dispositivo"`
-			Grupo       *Grupo         `json:"grupo,omitempty"`
-			Entradas    []Entrada      `json:"entradas" maxItems:"1000" doc:"Entradas cambiadas (o todas)"`
-			Borradas    []int          `json:"borradas,omitempty" maxItems:"1000"`
-			Meet        map[string]any `json:"meet,omitempty" doc:"«meet» de OpenLifter, cuando cambia: el servidor guarda el setup (Competiciones preparadas)"`
-		}
+		Body CuerpoSync
 	}
 	type estadoOut struct{ Body Estado }
 	huma.Register(api, huma.Operation{OperationID: "openlifter-sync", Method: http.MethodPost, Path: base + "/sync", Summary: "Enviar el estado de la mesa de OpenLifter (idempotente)", Tags: tag, Security: bearer, MaxBodyBytes: 4 << 20},
@@ -787,81 +780,11 @@ func (s *Svc) register() {
 			if err != nil {
 				return nil, err
 			}
-			b := in.Body
-			if err := noFusionada(ctx, s.a.DB, in.CID, b.Mesa); err != nil {
-				return nil, err
-			}
-			ids, err := s.identidades(ctx, in.CID, false)
+			est, err := s.sincronizar(ctx, in.CID, por, in.Body, nil)
 			if err != nil {
 				return nil, err
 			}
-			var filas []*fila
-			var res map[int]emparejado
-			var cambiados map[int]bool
-			var rev int64
-			ignorada := false
-			err = db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
-				if err := bloquear(ctx, tx, in.CID, b.Mesa); err != nil {
-					return err
-				}
-				var disp string
-				err := tx.QueryRow(ctx, `SELECT dispositivo, rev FROM mesas WHERE competition_id = $1 AND mesa = $2`, in.CID, b.Mesa).Scan(&disp, &rev)
-				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-					return err
-				}
-				// A delayed retry of an older revision of the same browser must not undo a newer one.
-				ignorada = err == nil && disp == b.Dispositivo && b.Rev <= rev
-				if !ignorada {
-					rev = b.Rev
-					if _, err := tx.Exec(ctx, `INSERT INTO mesas (competition_id, mesa, dispositivo, rev, grupo, por) VALUES ($1,$2,$3,$4,$5,$6)
-						ON CONFLICT (competition_id, mesa) DO UPDATE SET dispositivo = $3, rev = $4, grupo = COALESCE($5, mesas.grupo), por = $6, updated_at = now()`,
-						in.CID, b.Mesa, b.Dispositivo, b.Rev, b.Grupo, por); err != nil {
-						return err
-					}
-					for i := range b.Entradas {
-						e := &b.Entradas[i]
-						if _, err := tx.Exec(ctx, `INSERT INTO entradas (competition_id, mesa, entry_id, datos) VALUES ($1,$2,$3,$4)
-							ON CONFLICT (competition_id, mesa, entry_id) DO UPDATE SET datos = $4, updated_at = now()`, in.CID, b.Mesa, e.ID, e); err != nil {
-							return err
-						}
-					}
-					if nombre, _ := b.Meet["name"].(string); strings.TrimSpace(nombre) != "" { // not OpenLifter's empty «New Meet»
-						if err := guardarSetup(ctx, tx, in.CID, b.Mesa, por, b.Meet); err != nil {
-							return err
-						}
-					}
-					if len(b.Borradas) > 0 {
-						if _, err := tx.Exec(ctx, `DELETE FROM entradas WHERE competition_id = $1 AND mesa = $2 AND entry_id = ANY($3)`, in.CID, b.Mesa, b.Borradas); err != nil {
-							return err
-						}
-					}
-					// the other browsers of this desk (same account on several PCs) fetch what changed: GET …/openlifter/cambios
-					if err := events.Enqueue(ctx, tx, events.New(ctx, "openlifter.mesa", map[string]any{"mesa": b.Mesa, "rev": b.Rev, "dispositivo": b.Dispositivo},
-						events.Competition(in.CID.String()), events.ForPermission("directo.operar"), events.Subject("openlifter"))); err != nil {
-						return err
-					}
-				}
-				if filas, err = cargar(ctx, tx, in.CID, b.Mesa); err != nil {
-					return err
-				}
-				res, cambiados, err = rematch(ctx, tx, in.CID, b.Mesa, filas, ids)
-				return err
-			})
-			if err != nil {
-				return nil, err
-			}
-			idx := indexar(ids)
-			est := vista(b.Mesa, rev, filas, res, idx)
-			est.Ignorada = ignorada
-			if !ignorada {
-				enviar := cambiados
-				for _, e := range b.Entradas {
-					enviar[e.ID] = true
-				}
-				s.aplicar(ctx, in.CID, b.Mesa, por, filas, enviar, b.Grupo, idx, &est)
-			}
-			est.Precargas = precargas(filas, idx)
-			return &estadoOut{Body: est}, nil
+			return &estadoOut{Body: *est}, nil
 		})
 
 	type cambiosIn struct {
@@ -876,6 +799,7 @@ func (s *Svc) register() {
 			Dispositivo string            `json:"dispositivo" doc:"Navegador que envió el último cambio"`
 			Grupo       json.RawMessage   `json:"grupo,omitempty" doc:"Grupo de levantamiento de la mesa (día, plataforma, flight, movimiento)"`
 			Entradas    []json.RawMessage `json:"entradas" doc:"Entradas de OpenLifter cambiadas desde «desde»"`
+			IDs         []int             `json:"ids" doc:"Ids de todas las entradas de la mesa (las que falten en un navegador se han borrado)"`
 		}
 	}
 	// The other browsers of the same desk follow it in real time: on the admin event «openlifter.mesa» they ask for
@@ -913,7 +837,17 @@ func (s *Svc) register() {
 				}
 				o.Body.Entradas = append(o.Body.Entradas, d)
 			}
-			return o, rows.Err()
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+			filasIDs, err := s.a.DB.Query(ctx, `SELECT entry_id FROM entradas WHERE competition_id = $1 AND mesa = $2 AND datos ? 'id' ORDER BY entry_id`, in.CID, in.Mesa)
+			if err != nil {
+				return nil, err
+			}
+			if o.Body.IDs, err = pgx.CollectRows(filasIDs, pgx.RowTo[int]); err != nil {
+				return nil, err
+			}
+			return o, nil
 		})
 
 	type mesaIn struct {
@@ -1047,4 +981,104 @@ func (s *Svc) register() {
 			s.aplicar(ctx, in.CID, b.Mesa, por, filas, enviar, nil, idx, &est)
 			return &estadoOut{Body: est}, nil
 		})
+}
+
+// dispositivoServidor is the «browser» of the changes made with the API (CRUD of entries and attempts): the desks
+// apply them like a change from another PC of the same desk.
+const dispositivoServidor = "servidor"
+
+// CuerpoSync is the state a desk sends (POST …/openlifter/sync).
+type CuerpoSync struct {
+	Mesa        string         `json:"mesa" minLength:"1" maxLength:"120" doc:"Clave de la competición de OpenLifter (nombre y fecha)"`
+	Dispositivo string         `json:"dispositivo" maxLength:"64" doc:"Identificador del navegador de la mesa"`
+	Rev         int64          `json:"rev" minimum:"0" doc:"Revisión creciente de este dispositivo"`
+	Grupo       *Grupo         `json:"grupo,omitempty"`
+	Entradas    []Entrada      `json:"entradas" maxItems:"1000" doc:"Entradas cambiadas (o todas)"`
+	Borradas    []int          `json:"borradas,omitempty" maxItems:"1000"`
+	Meet        map[string]any `json:"meet,omitempty" doc:"«meet» de OpenLifter, cuando cambia: el servidor guarda el setup (Competiciones preparadas)"`
+}
+
+// sincronizar stores what changed in a desk, relinks the entries, publishes the attempts to the live and tells the
+// other browsers of the desk. A desk sends b; the API builds it with preparar, under the desk lock.
+func (s *Svc) sincronizar(ctx context.Context, cid uuid.UUID, por string, b CuerpoSync, preparar func(pgx.Tx, *CuerpoSync) error) (*Estado, error) {
+	if err := noFusionada(ctx, s.a.DB, cid, b.Mesa); err != nil {
+		return nil, err
+	}
+	ids, err := s.identidades(ctx, cid, false)
+	if err != nil {
+		return nil, err
+	}
+	var filas []*fila
+	var res map[int]emparejado
+	var cambiados map[int]bool
+	var rev int64
+	ignorada := false
+	err = db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
+		if err := bloquear(ctx, tx, cid, b.Mesa); err != nil {
+			return err
+		}
+		var disp string
+		err := tx.QueryRow(ctx, `SELECT dispositivo, rev FROM mesas WHERE competition_id = $1 AND mesa = $2`, cid, b.Mesa).Scan(&disp, &rev)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if preparar != nil { // a change from the API: built under the desk lock, from the entries as they are now
+			if err := preparar(tx, &b); err != nil {
+				return err
+			}
+			b.Dispositivo, b.Rev = dispositivoServidor, rev+1
+		}
+		// A delayed retry of an older revision of the same browser must not undo a newer one.
+		ignorada = err == nil && disp == b.Dispositivo && b.Rev <= rev
+		if !ignorada {
+			rev = b.Rev
+			if _, err := tx.Exec(ctx, `INSERT INTO mesas (competition_id, mesa, dispositivo, rev, grupo, por) VALUES ($1,$2,$3,$4,$5,$6)
+				ON CONFLICT (competition_id, mesa) DO UPDATE SET dispositivo = $3, rev = $4, grupo = COALESCE($5, mesas.grupo), por = $6, updated_at = now()`,
+				cid, b.Mesa, b.Dispositivo, b.Rev, b.Grupo, por); err != nil {
+				return err
+			}
+			for i := range b.Entradas {
+				e := &b.Entradas[i]
+				if _, err := tx.Exec(ctx, `INSERT INTO entradas (competition_id, mesa, entry_id, datos) VALUES ($1,$2,$3,$4)
+					ON CONFLICT (competition_id, mesa, entry_id) DO UPDATE SET datos = $4, updated_at = now()`, cid, b.Mesa, e.ID, e); err != nil {
+					return err
+				}
+			}
+			if nombre, _ := b.Meet["name"].(string); strings.TrimSpace(nombre) != "" { // not OpenLifter's empty «New Meet»
+				if err := guardarSetup(ctx, tx, cid, b.Mesa, por, b.Meet); err != nil {
+					return err
+				}
+			}
+			if len(b.Borradas) > 0 {
+				if _, err := tx.Exec(ctx, `DELETE FROM entradas WHERE competition_id = $1 AND mesa = $2 AND entry_id = ANY($3)`, cid, b.Mesa, b.Borradas); err != nil {
+					return err
+				}
+			}
+			// the other browsers of this desk (same account on several PCs) fetch what changed: GET …/openlifter/cambios
+			if err := events.Enqueue(ctx, tx, events.New(ctx, "openlifter.mesa", map[string]any{"mesa": b.Mesa, "rev": b.Rev, "dispositivo": b.Dispositivo},
+				events.Competition(cid.String()), events.ForPermission("directo.operar"), events.Subject("openlifter"))); err != nil {
+				return err
+			}
+		}
+		if filas, err = cargar(ctx, tx, cid, b.Mesa); err != nil {
+			return err
+		}
+		res, cambiados, err = rematch(ctx, tx, cid, b.Mesa, filas, ids)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	idx := indexar(ids)
+	est := vista(b.Mesa, rev, filas, res, idx)
+	est.Ignorada = ignorada
+	if !ignorada {
+		enviar := cambiados
+		for _, e := range b.Entradas {
+			enviar[e.ID] = true
+		}
+		s.aplicar(ctx, cid, b.Mesa, por, filas, enviar, b.Grupo, idx, &est)
+	}
+	est.Precargas = precargas(filas, idx)
+	return &est, nil
 }
