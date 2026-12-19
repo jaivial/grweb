@@ -531,7 +531,9 @@ func (s *Svc) registerSorteo() {
 					return err
 				}
 				var total int64
-				if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sorteo_participantes WHERE sorteo_id = $1`, sid).Scan(&total); err != nil {
+				// Sin repetir ganador: quedan fuera los boletos que ya ganaron cualquier sorteo de la competición (el caso 0049).
+				if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sorteo_participantes p WHERE p.sorteo_id = $1 AND NOT EXISTS (
+					SELECT 1 FROM sorteo_resultados r WHERE r.competition_id = $2 AND r.participante_nombre = p.nombre)`, sid, in.CID).Scan(&total); err != nil {
 					return err
 				}
 				if total == 0 {
@@ -543,9 +545,10 @@ func (s *Svc) registerSorteo() {
 				}
 				res = ResultadoSorteo{ID: newID(), Total: int(total), Actor: actor(ctx)}
 				if err := tx.QueryRow(ctx, `SELECT id, nombre FROM sorteo_participantes WHERE id = (
-					SELECT id FROM sorteo_participantes WHERE sorteo_id = $1
-					ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET $2
-				)`, sid, n.Int64()).Scan(&res.ParticipanteID, &res.ParticipanteNombre); err != nil {
+					SELECT p.id FROM sorteo_participantes p WHERE p.sorteo_id = $1 AND NOT EXISTS (
+						SELECT 1 FROM sorteo_resultados r WHERE r.competition_id = $2 AND r.participante_nombre = p.nombre)
+					ORDER BY p.created_at DESC, p.id DESC LIMIT 1 OFFSET $3
+				)`, sid, in.CID, n.Int64()).Scan(&res.ParticipanteID, &res.ParticipanteNombre); err != nil {
 					return err
 				}
 				if err := tx.QueryRow(ctx, `INSERT INTO sorteo_resultados (id, competition_id, sorteo_id, participante_id, participante_nombre, total, actor)
