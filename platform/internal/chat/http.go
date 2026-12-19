@@ -709,7 +709,7 @@ func (s *Svc) historialTodos(ctx context.Context, cid uuid.UUID, antes string, l
 const idNumerico = `(CASE WHEN id LIKE '%-%' THEN split_part(id, '-', 1)::numeric END, ` +
 	`CASE WHEN id LIKE '%-%' THEN split_part(id, '-', 2)::numeric END)`
 
-// historialDB reads the persisted messages of a day (newest first).
+// historialDB reads the persisted messages of a day (newest first), with the día's banners interleaved.
 func (s *Svc) historialDB(ctx context.Context, cid uuid.UUID, dia, antes string, limite int) ([]item, error) {
 	var args []any
 	// the deleted rows come back as «borrado» placeholders (without author or text)
@@ -748,6 +748,15 @@ func (s *Svc) historialDB(ctx context.Context, cid uuid.UUID, dia, antes string,
 		// el historial es público: el UUID del fan se sustituye por su seudónimo, igual que en la parte que
 		// sale de Redis
 		out = append(out, it.publica(s.hub.hashFan))
+	}
+	ban, err := s.bannersDB(ctx, cid, dia, antes, limite)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, ban...)
+	sort.SliceStable(out, func(i, j int) bool { return after(out[i].ID, out[j].ID) })
+	if len(out) > limite {
+		out = out[:limite]
 	}
 	return out, nil
 }
@@ -788,7 +797,50 @@ func (s *Svc) historialDBTodos(ctx context.Context, cid uuid.UUID, antes string,
 		}
 		out = append(out, it.publica(s.hub.hashFan))
 	}
-	return out, nil
+	ban, err := s.bannersDB(ctx, cid, "", antes, limite)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, ban...), nil
+}
+
+// bannersDB reads the shown banners of a competition (one día, or all of them when dia is empty) for the
+// history: they come back as room frames with the stream id they were injected with, so they sort
+// chronologically with the messages and the frontend dedupes them against the live frames.
+func (s *Svc) bannersDB(ctx context.Context, cid uuid.UUID, dia, antes string, limite int) ([]item, error) {
+	args := []any{cid}
+	q := `SELECT id, to_char(dia, 'YYYY-MM-DD'), banner_id, patrocinador, imagen_url, imagen_movil_url, clic_url, tier, extract(epoch from created_at)::bigint * 1000 FROM banners WHERE competition_id = $1`
+	if dia != "" {
+		q += ` AND dia = $2`
+		args = append(args, dia)
+	}
+	if antes != "" {
+		ms, seq, err := parseID(antes)
+		if err != nil {
+			return nil, problem.BadRequest("ID_INVALIDO", "El parámetro antes tiene que ser un id del stream.")
+		}
+		n := len(args) + 1
+		q += ` AND created_at < to_timestamp($` + strconv.Itoa(n) + `/1000.0) AND ` + idNumerico + ` < ($` + strconv.Itoa(n+1) + `::numeric, $` + strconv.Itoa(n+2) + `::numeric)`
+		args = append(args, int64(ms)+1, int64(ms), int64(seq))
+	}
+	q += ` ORDER BY created_at DESC, ` + idNumerico + ` DESC LIMIT $` + strconv.Itoa(len(args)+1)
+	args = append(args, limite)
+	rows, err := s.a.DB.Query(ctx, q, args...)
+	if err != nil {
+		return nil, problem.Internal()
+	}
+	defer rows.Close()
+	out := []item{}
+	for rows.Next() {
+		var it item
+		var ts int64
+		if err := rows.Scan(&it.ID, &it.Dia, &it.BannerID, &it.Patrocinador, &it.ImagenUrl, &it.ImagenMovilUrl, &it.ClicUrl, &it.Tier, &ts); err != nil {
+			continue
+		}
+		it.T, it.Ts = "banner", ts
+		out = append(out, it)
+	}
+	return out, rows.Err()
 }
 
 type reportarIn struct {
