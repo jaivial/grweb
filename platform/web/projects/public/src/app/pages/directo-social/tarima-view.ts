@@ -194,6 +194,15 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
             </section>
           }
           @case ('clasificacion') {
+            @if (porSexo().F.length && porSexo().M.length) {
+              <div class="mb-3 flex gap-2" role="tablist" [attr.aria-label]="t().categoria">
+                @for (s of sexos; track s) { @if (porSexo()[s].length) {
+                  <button type="button" (click)="sexo_.set(s); cat_.set(''); abierto.set(0)"
+                    [attr.aria-selected]="sexoActivo() === s" role="tab"
+                    [class]="'h-9 rounded-pill border px-4 text-label-s ' + (sexoActivo() === s ? 'border-accent bg-accent/10 text-accent-text' : 'border-line-subtle text-text-tertiary')">{{ s === 'F' ? 'Femenino' : 'Masculino' }}</button>
+                } }
+              </div>
+            }
             @if (categoria(); as c) {
               <div class="flex flex-col gap-3">
                 <gr-select tipo="campo" [attr.aria-label]="t().categoria" [ngModel]="c.clave" (ngModelChange)="cat_.set($event); abierto.set(0)">
@@ -270,6 +279,7 @@ export class TarimaView {
   protected readonly tab = signal<'tarima' | 'clasificacion' | 'horario'>('tarima');
   protected readonly cat_ = signal('');
   protected readonly sexo_ = signal<'F' | 'M' | ''>('');
+  protected readonly sexos = ['F', 'M'] as const;
   protected readonly abierto = signal(0);
   protected readonly sinFoto = signal(new Set<string>());
   /** undefined = not loaded yet; null = not published or failed. */
