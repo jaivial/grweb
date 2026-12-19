@@ -311,6 +311,24 @@ func (s *Svc) registerCRUD() {
 			if in.Body.Kg == 0 && in.Body.Resultado != "pendiente" {
 				return nil, problem.Unprocessable("INTENTO_SIN_PESO", "Un intento decidido necesita peso.")
 			}
+			if in.Body.Resultado == "pendiente" {
+				// The live keeps a decision while OpenLifter still has the attempt pending (the judges' lights decide
+				// first). To undo a decision the attempt is cleared first, which removes it from the live too, and then
+				// declared again without a decision.
+				actual, err := s.entradaMesa(ctx, in.CID, in.Mesa, in.EntryID)
+				if err != nil {
+					return nil, err
+				}
+				if _, st := intentos(&actual.Datos, mov); (*st)[in.Numero-1] != 0 {
+					if _, err := s.cambiarEntrada(ctx, in.CID, in.Mesa, in.EntryID, func(e *Entrada) error {
+						kg, st := intentos(e, mov)
+						(*kg)[in.Numero-1], (*st)[in.Numero-1] = 0, 0
+						return nil
+					}); err != nil {
+						return nil, err
+					}
+				}
+			}
 			m, err := s.cambiarEntrada(ctx, in.CID, in.Mesa, in.EntryID, func(e *Entrada) error {
 				kg, st := intentos(e, mov)
 				(*kg)[in.Numero-1], (*st)[in.Numero-1] = in.Body.Kg, estadoDe[in.Body.Resultado]
