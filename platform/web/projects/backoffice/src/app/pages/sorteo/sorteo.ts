@@ -80,7 +80,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
           </section>
         }
       }
-      @if (!editando() && (tab() === 'participantes' || tab() === 'sortear')) {
+      @if (!editando()) {
         <bo-sorteo-selector [items]="sorteos() ?? []" [current]="sorteoId()" [puedeCrear]="puede()" (pick)="elegirSorteo($event)" (nuevo)="crearSorteo($event)" />
       }
       <bo-tabs-movil label="Sorteo">
@@ -462,6 +462,7 @@ export class SorteoPage {
   protected elegirSorteo(id: string): void {
     this.sorteoId.set(id);
     this.prepararLiga();
+    if (this.tab() === 'ganadores') void this.cargarGanadoresSorteos();
   }
 
   protected async crearSorteo(nombre: string): Promise<void> {
