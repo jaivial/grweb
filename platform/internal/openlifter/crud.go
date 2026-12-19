@@ -50,6 +50,22 @@ func movimientoDe(m string) (string, bool) {
 	return "", false
 }
 
+// convertir turns the JSON fields sent to the API into an OpenLifter entry (422 on a field of the wrong type).
+func convertir(campos map[string]any, e *Entrada) error {
+	b, err := json.Marshal(campos)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, e); err != nil {
+		return problem.Unprocessable("ENTRADA_NO_VALIDA", "Algún campo no tiene el tipo de OpenLifter: "+err.Error())
+	}
+	if len([]rune(e.Name)) > 200 || len(e.Flight) > 2 || len(e.SquatKg) > 5 || len(e.BenchKg) > 5 || len(e.DeadliftKg) > 5 ||
+		len(e.SquatStatus) > 5 || len(e.BenchStatus) > 5 || len(e.DeadliftStatus) > 5 {
+		return problem.Unprocessable("ENTRADA_NO_VALIDA", "Nombre de 200 caracteres como mucho, flight de 2 y 5 intentos por movimiento.")
+	}
+	return nil
+}
+
 func cinco[T int | float64](a []T) []T {
 	out := make([]T, 5)
 	copy(out, a)
@@ -181,9 +197,9 @@ func (s *Svc) registerCRUD() {
 		})
 
 	type crearIn struct {
-		CID  uuid.UUID `path:"cid"`
-		Mesa string    `query:"mesa" required:"true" maxLength:"120"`
-		Body Entrada
+		CID  uuid.UUID      `path:"cid"`
+		Mesa string         `query:"mesa" required:"true" maxLength:"120"`
+		Body map[string]any `doc:"Campos de la entrada de OpenLifter (solo «name» es obligatorio; el resto toma los valores por defecto)"`
 	}
 	huma.Register(api, huma.Operation{OperationID: "openlifter-entrada-crear", Method: http.MethodPost, Path: base, DefaultStatus: http.StatusCreated, Summary: "Inscribir un atleta en la mesa (sin «id»: el siguiente libre desde 9000)", Tags: tag, Security: bearer},
 		func(ctx context.Context, in *crearIn) (*unaOut, error) {
@@ -191,7 +207,10 @@ func (s *Svc) registerCRUD() {
 			if err != nil {
 				return nil, err
 			}
-			e := in.Body
+			var e Entrada
+			if err := convertir(in.Body, &e); err != nil {
+				return nil, err
+			}
 			if strings.TrimSpace(e.Name) == "" {
 				return nil, problem.Unprocessable("NOMBRE_VACIO", "Falta el nombre del atleta («name»).")
 			}
@@ -240,13 +259,9 @@ func (s *Svc) registerCRUD() {
 				for k, v := range in.Body {
 					campos[k] = v
 				}
-				nuevo, err := json.Marshal(campos)
-				if err != nil {
-					return err
-				}
 				var out Entrada
-				if err := json.Unmarshal(nuevo, &out); err != nil {
-					return problem.Unprocessable("ENTRADA_NO_VALIDA", "Algún campo no tiene el tipo de OpenLifter: "+err.Error())
+				if err := convertir(campos, &out); err != nil {
+					return err
 				}
 				normalizar(&out)
 				*e = out
