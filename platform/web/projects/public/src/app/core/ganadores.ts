@@ -16,7 +16,7 @@ const BASE = `/api/competiciones/${COMPETITION_SLUG}/sorteo/ganadores`;
 
 /**
  * Winners of the on-site draws (home + /sorteo). The backoffice switch and every draw travel as the public event
- * `sorteo.ganadores`: this service follows the competition stream and refetches, so both pages are live without a
+ * `sorteo.ganadores` (and prize changes as `rifa.items_actualizados`): this service follows the competition stream and refetches, so both pages are live without a
  * reload. One shared connection (root service) for every page that injects it.
  */
 @Injectable({ providedIn: "root" })
@@ -32,10 +32,13 @@ export class GanadoresSorteoPublic {
     let t: ReturnType<typeof setTimeout> | undefined;
     const cerrar = esConReanudacion(() => {
       const es = new EventSource(`/api/competiciones/${COMPETITION_SLUG}/stream`);
-      es.addEventListener("sorteo.ganadores", () => {
+      const recargar = () => {
         clearTimeout(t);
         t = setTimeout(() => void this.cargar(), 300);
-      });
+      };
+      es.addEventListener("sorteo.ganadores", recargar);
+      // assigning, removing or renaming a prize changes the item shown next to each winner
+      es.addEventListener("rifa.items_actualizados", recargar);
       return es;
     });
     inject(DestroyRef).onDestroy(() => {
@@ -99,7 +102,7 @@ const T = {
                       <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent/12 text-accent-text"><gr-icon name="trophy" [size]="16" /></span>
                       <span class="min-w-0 flex-1 flex flex-col">
                         <span class="truncate text-label-m">{{ w.nombre }}</span>
-                        @if (w.item) { <span class="flex items-center gap-1 truncate text-body-xs text-text-tertiary"><gr-icon name="gift" [size]="12" />{{ w.item }}</span> }
+                        @if (w.item) { <span class="flex items-start gap-1 text-body-xs text-text-tertiary"><gr-icon name="gift" [size]="12" class="mt-0.5 shrink-0" /><span class="min-w-0 break-words">{{ w.item }}</span></span> }
                       </span>
                       <span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ hora(w.en) }}</span>
                     </li>
