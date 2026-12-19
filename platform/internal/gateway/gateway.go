@@ -72,7 +72,7 @@ var routeTable = func() []route {
 		{p + `entradas(/|$)`, "ticketing"},
 		{`^/api/mi-entrada(/|$)`, "ticketing"},
 		{c + `(rifa|sorteo)(/|$)`, "raffle"},
-		{p + `rifa(/|$)`, "raffle"},
+		{p + `(rifa|sorteo)(/|$)`, "raffle"},
 		{c + `(contactos|segmentos|supresiones|avisos-evento)(/|$)`, "crm"},
 		{`^/api/(baja|suscripciones|consentimientos|avisos-evento)(/|$)`, "crm"},
 		{c + `(campanas|emails|whatsapp|mensajes|automatizaciones)(/|$)`, "messaging"},
