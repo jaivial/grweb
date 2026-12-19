@@ -57,6 +57,7 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	s.registerKPIs()
 	s.registerRifa()
 	s.registerSorteo()
+	s.registerGanadores()
 	return nil
 }
 

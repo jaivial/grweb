@@ -58,6 +58,11 @@ export class SorteoApi {
     return `/api/admin/competiciones/${cid}/sorteo`;
   }
 
+  /** Show or hide the winners of every sorteo on the web (home + /sorteo): they follow the public stream. */
+  async ganadoresVisible(cid: string, visible: boolean): Promise<void> {
+    await firstValueFrom(this.http.put(`${this.b(cid)}/ganadores/visible`, { visible }));
+  }
+
   async sorteos(cid: string): Promise<SorteoItem[]> {
     return (await firstValueFrom(this.http.get<{ items: SorteoItem[] | null }>(`${this.b(cid)}/sorteos`))).items ?? [];
   }

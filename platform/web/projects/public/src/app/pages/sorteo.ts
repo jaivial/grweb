@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { GrButton, GrIcon, GrRaffleItem, GrSkeleton, esConReanudacion, type GrIconName } from '@grcup/ui';
 import { Cms } from '../core/cms';
 import { COMPETITION_SLUG, FalloApi } from '../core/competition';
+import { GrSecGanadores } from '../core/ganadores';
 import type { Horarios } from '../core/horarios';
 import { I18n } from '../core/i18n';
 import { Seo } from '../core/seo';
@@ -111,7 +112,7 @@ export class SorteoTitulo {
  */
 @Component({
   selector: 'gr-sorteo',
-  imports: [RouterLink, Navbar, Footer, GrButton, GrIcon, GrRaffleItem, GrSkeleton, SorteoTitulo],
+  imports: [RouterLink, Navbar, Footer, GrButton, GrIcon, GrRaffleItem, GrSkeleton, SorteoTitulo, GrSecGanadores],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let r = rifa();
@@ -149,6 +150,8 @@ export class SorteoTitulo {
           </div>
         </section>
 
+        <!-- Ganadores del sorteo presencial: oculto hasta que el backoffice los publica (stream público, en directo) -->
+        <gr-sec-ganadores />
         <!-- Cómo funciona la rifa -->
         <section id="normas" class="flex scroll-mt-20 flex-col items-center gap-6 px-5 py-16 md:gap-10 md:px-20 md:py-26">
           <gr-sorteo-titulo [titulo]="t().comoFunciona" />

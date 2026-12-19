@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 
 /** Cash ticket info of the in-person raffle (raffle GET/PUT …/rifa/config). */
 export interface RifaConfig {
-  precioBoletoEfectivoCents: number; moneda: string; textoInfo: string; lugar: string; horario: string; fechaSorteo?: string | null; visible: boolean;
+  precioBoletoEfectivoCents: number; moneda: string; textoInfo: string; lugar: string; horario: string; fechaSorteo?: string | null; visible: boolean; sorteoGanadoresVisible: boolean;
   itemsVisibles: number; version: number; updatedAt: string;
 }
 export interface RifaGanador { boleto: string; nombre?: string; nota?: string; registradoAt?: string }
