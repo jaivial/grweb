@@ -86,7 +86,7 @@ type rifaItems struct {
 
 func (s *Svc) rifaConfig(ctx context.Context, q rowQ, cid uuid.UUID) (RifaConfig, error) {
 	c := RifaConfig{Moneda: "EUR", PrecioBoletoEfectivoCents: 200, Visible: true}
-	err := q.QueryRow(ctx, `SELECT precio_boleto_efectivo_cents, texto_info, lugar, horario, fecha_sorteo, visible, version, updated_at, en,
+	err := q.QueryRow(ctx, `SELECT precio_boleto_efectivo_cents, texto_info, lugar, horario, fecha_sorteo, visible, sorteo_ganadores_visibles, version, updated_at, en,
 		(SELECT count(*) FROM rifa_items WHERE competition_id = $1 AND visible) FROM rifa_config WHERE competition_id = $1`, cid).
 		Scan(&c.PrecioBoletoEfectivoCents, &c.TextoInfo, &c.Lugar, &c.Horario, &c.FechaSorteo, &c.Visible, &c.SorteoGanadoresVisible, &c.Version, &c.UpdatedAt, &c.En, &c.ItemsVisibles)
 	if errors.Is(err, pgx.ErrNoRows) {

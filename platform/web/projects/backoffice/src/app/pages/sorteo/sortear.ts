@@ -1,9 +1,9 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
-import { GrAlert, GrBadge, GrButton, GrEmpty, GrIcon, GrSkeleton, confetti } from '@grcup/ui';
+import { GrAlert, GrBadge, GrButton, GrEmpty, GrIcon, GrIconButton, GrSkeleton, GrToasts, confetti } from '@grcup/ui';
 import { Auth } from '../../core/auth';
 import { Realtime } from '../../core/realtime';
-import { errText } from '../../shared/ui';
+import { Confirm, errText } from '../../shared/ui';
 import { SorteoApi, type ListaParticipantes, type ResultadoSorteo } from './sorteo-api';
 
 const TAU = Math.PI * 2;
@@ -136,6 +136,7 @@ function recortarTexto(ctx: CanvasRenderingContext2D, texto: string, maxWidth: n
                     <p class="text-body-xs text-text-tertiary">Entre {{ x.total }} {{ x.total === 1 ? 'participante' : 'participantes' }} · {{ x.actor }}</p>
                   </div>
                   <p class="shrink-0 text-body-xs text-text-tertiary">{{ fechaHora(x.createdAt) }}</p>
+                  @if (puedeBorrar()) { <button type="button" class="flex size-9 shrink-0 items-center justify-center rounded-md border border-line-subtle text-text-tertiary transition-colors hover:border-error hover:text-error" [attr.aria-label]="'Quitar el ganador de la lista'" (click)="quitarGanador(x)"><gr-icon name="trash" [size]="16" /></button> }
                 </li>
               }
             </ul>
@@ -178,6 +179,8 @@ export class SorteoSortear {
 
   private readonly api = inject(SorteoApi);
   private readonly auth = inject(Auth);
+  private readonly confirm = inject(Confirm);
+  private readonly toasts = inject(GrToasts);
   private readonly realtime = inject(Realtime);
   private readonly injector = inject(Injector);
   private readonly ruedaWrapEl = viewChild<ElementRef<HTMLDivElement>>('ruedaWrap');
@@ -192,6 +195,7 @@ export class SorteoSortear {
   protected readonly modal = signal(false);
   protected readonly errorSorteo = signal<string | null>(null);
   protected readonly puedeSortear = computed(() => this.auth.can(this.cid(), 'sorteo.sortear'));
+  protected readonly puedeBorrar = computed(() => this.auth.can(this.cid(), 'sorteo.gestionar'));
   protected readonly tamanoRueda = signal(0);
   protected readonly hubIconSize = computed(() => Math.max(18, Math.round(this.tamanoRueda() * 0.055)));
 
@@ -598,6 +602,18 @@ export class SorteoSortear {
     ctx.strokeStyle = 'rgba(231, 201, 143, 0.78)';
     ctx.stroke();
   }
+
+  protected async quitarGanador(x: ResultadoSorteo): Promise<void> {
+	if (!this.puedeBorrar()) return;
+	if (!(await this.confirm.ask({ title: 'Quitar el ganador?', text: 'El nombre desaparece de los ganadores de este sorteo y de la web.', confirm: 'Quitar ganador' }))) return;
+	try {
+		await this.api.borrarGanador(this.cid(), x.id);
+		this.historial.update((h) => (h ? h.filter((y) => y.id !== x.id) : h));
+		this.toasts.success("Ganador quitado", "Ha desaparecido de la lista y de la web.");
+	} catch (e) {
+		this.toasts.error(errText(e, "No se pudo quitar el ganador."));
+	}
+}
 
   private mostrarGanador(res: ResultadoSorteo): void {
     if (this.destruido) return;
