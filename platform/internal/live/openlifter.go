@@ -312,7 +312,7 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 					movs = append(movs, it2.Movimiento)
 					nums = append(nums, int32(it2.Numero))
 				}
-				if _, err := tx.Exec(ctx, `DELETE FROM intentos cur WHERE cur.competition_id = $1 AND cur.atleta_id = $2 AND cur.resultado <> "pendiente" AND cur.numero <= 3
+				if _, err := tx.Exec(ctx, `DELETE FROM intentos cur WHERE cur.competition_id = $1 AND cur.atleta_id = $2 AND cur.resultado <> 'pendiente' AND cur.numero <= 3
 				AND NOT EXISTS (SELECT 1 FROM unnest($3::text[], $4::int[]) AS enviados(mov, numero) WHERE enviados.mov = cur.movimiento AND enviados.numero = cur.numero)`, cid, a.ID, movs, nums); err != nil {
 					return err
 				}
