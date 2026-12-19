@@ -161,8 +161,8 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
                   </div>
                   <div class="flex flex-col gap-1">
                     <p class="font-display text-[32px] leading-none">{{ a.nombre }}</p>
-                    @if (a.noRegistrado) { <p class="text-[14px] text-[#d1d5db]">{{ t().noRegistrado }}@if (a.categoria) { · {{ cat(a.categoria) }} kg }</p> }
-                    @else { <p class="text-[14px] text-[#d1d5db]">{{ a.club ? a.club + ' · ' : '' }}{{ t().sexo(a.sexo) }} · {{ cat(a.categoria) }} kg</p> }
+                    @if (a.noRegistrado) { <p class="text-[14px] text-[#d1d5db]">{{ t().noRegistrado }}@if (a.categoria) { · {{ cat(a.categoria) }} kg }{{ a.nivel ? ' · ' + nivel(a.nivel) : '' }}</p> }
+                    @else { <p class="text-[14px] text-[#d1d5db]">{{ a.club ? a.club + ' · ' : '' }}{{ t().sexo(a.sexo) }} · {{ cat(a.categoria) }} kg{{ a.nivel ? ' · ' + nivel(a.nivel) : '' }}</p> }
                   </div>
                   <div class="flex items-end justify-between gap-3">
                     <div class="flex flex-col gap-0.5"><p class="text-[16px] font-semibold">{{ t().mov[a.movimiento] }}</p><p class="text-[13px] text-text-tertiary">{{ t().intento[a.numero] }} {{ t().intentoTxt }}</p></div>
@@ -185,7 +185,7 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
               <ul class="mt-2">
                 @for (s of siguientes().lista; track s.nombre + s.categoria + s.peso) {
                   <li class="flex min-h-[60px] items-center gap-3 border-b border-line-subtle last:border-0">
-                    <span class="flex min-w-0 flex-1 flex-col gap-0.5"><span class="truncate text-[15px] font-semibold">{{ s.nombre }}</span><span class="truncate text-[12px] text-text-tertiary">{{ s.noRegistrado ? t().noRegistrado : s.club || t().independiente }}@if (s.categoria) { · {{ cat(s.categoria) }} kg }</span></span>
+                    <span class="flex min-w-0 flex-1 flex-col gap-0.5"><span class="truncate text-[15px] font-semibold">{{ s.nombre }}</span><span class="truncate text-[12px] text-text-tertiary">{{ s.noRegistrado ? t().noRegistrado : s.club || t().independiente }}@if (s.categoria) { · {{ cat(s.categoria) }} kg }{{ s.nivel ? ' · ' + nivel(s.nivel) : '' }}</span></span>
                     <span class="font-mono text-[13px] whitespace-nowrap text-[#d1d5db]">{{ peso(s.peso) }}</span>
                   </li>
                 } @empty { <li class="py-3 text-body-s text-text-tertiary">{{ t().ultimo }}</li> }
@@ -279,6 +279,8 @@ export class TarimaView {
   protected readonly chip = CHIP;
   protected readonly res = RES;
   protected readonly kg = (v?: number | null) => kg(v, this.i18n.lang());
+  /** «AEP 2» / «AEP 3» del atleta (vacío cuando el atleta o el meet no tienen nivel). */
+  protected readonly nivel = (n?: string) => (n === 'aep2' ? 'AEP 2' : n === 'aep3' ? 'AEP 3' : '');
   protected readonly hora = hora;
   protected readonly cat = (c: string) => c.replace('-', '−');
   /** Peso del intento: una raya mientras la mesa no lo ha declarado (el evento SSE la rellena al hacerlo). */
@@ -338,12 +340,14 @@ export class TarimaView {
     if (a || d.siguientes.length) {
       const srv = this.mostrandoUltimo() && a ? [a, ...d.siguientes] : d.siguientes;
       const esFoco = (s: EnPlataforma) => !!foco && s.nombre === foco.nombre && s.categoria === foco.categoria && s.movimiento === foco.movimiento && s.numero === foco.numero;
-      return { numero: (foco ?? srv[0])?.numero ?? 0, lista: srv.filter((s) => !esFoco(s)).map((s) => ({ nombre: s.nombre, club: s.club, categoria: s.categoria, peso: s.peso, noRegistrado: s.noRegistrado })) };
+      return { numero: (foco ?? srv[0])?.numero ?? 0, lista: srv.filter((s) => !esFoco(s)).map((s) => ({ nombre: s.nombre, club: s.club, categoria: s.categoria, peso: s.peso, noRegistrado: s.noRegistrado, nivel: s.nivel })) };
     }
-    // No desk order (no lifter current and no queue): the client computes the order from the ranking cells.
+    // No desk order (no lifter current and no queue): the client computes the order from the ranking cells. The
+    // AEP level comes from the server's list when the same athlete is there (beyond the desk's ten, no level).
     const { numero, orden } = ordenTarima(d.clasificacion, d.movimiento);
+    const niveles = new Map(d.siguientes.map((x) => [x.nombre + '|' + x.sexo + '|' + x.categoria + '|' + x.numero, x.nivel]));
     const lista = orden
-      .map((t) => ({ nombre: t.fila.nombre, club: t.fila.club, categoria: t.categoria, peso: t.peso, noRegistrado: false }))
+      .map((t) => ({ nombre: t.fila.nombre, club: t.fila.club, categoria: t.categoria, peso: t.peso, noRegistrado: false, nivel: niveles.get(t.fila.nombre + '|' + t.sexo + '|' + t.categoria + '|' + t.numero) }))
       .slice(0, 5);
     return { numero, lista };
   });

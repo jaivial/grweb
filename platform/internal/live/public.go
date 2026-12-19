@@ -32,7 +32,8 @@ type EnPlataforma struct {
 	Resultado  string     `json:"resultado,omitempty"`
 	JuzgadoAt  *time.Time `json:"juzgadoAt,omitempty"`
 	// NoRegistrado: a lifter of the OpenLifter desk without an athlete in GR Cup (name as on the desk, no profile).
-	NoRegistrado bool `json:"noRegistrado,omitempty"`
+	NoRegistrado bool   `json:"noRegistrado,omitempty"`
+	Nivel        string `json:"nivel,omitempty" enum:"aep2,aep3"`
 }
 
 // Directo is the public live snapshot (/en-directo, the arena screen).
@@ -80,7 +81,7 @@ func inicioEvento(c compref.Comp) time.Time {
 }
 
 func enPlataforma(a *atleta, mov string, n int, peso float64) *EnPlataforma {
-	x := &EnPlataforma{Nombre: a.Nombre, Club: a.Club, Sexo: a.Sexo, Categoria: a.Categoria, Division: a.DivisionNombre, Movimiento: mov, Numero: n, Peso: peso}
+	x := &EnPlataforma{Nombre: a.Nombre, Club: a.Club, Sexo: a.Sexo, Categoria: a.Categoria, Division: a.DivisionNombre, Movimiento: mov, Numero: n, Peso: peso, Nivel: a.Prueba}
 	if a.Publico {
 		x.Slug = a.Slug
 	}
@@ -94,7 +95,7 @@ func desdeMesa(p *plan, x *TurnoAtletaOL) *EnPlataforma {
 			return enPlataforma(a, x.Movimiento, x.Numero, x.Peso)
 		}
 	}
-	return &EnPlataforma{Nombre: x.Nombre, Sexo: x.Sexo, Categoria: x.Categoria, Movimiento: x.Movimiento, Numero: x.Numero, Peso: x.Peso, NoRegistrado: true}
+	return &EnPlataforma{Nombre: x.Nombre, Sexo: x.Sexo, Categoria: x.Categoria, Movimiento: x.Movimiento, Numero: x.Numero, Peso: x.Peso, Nivel: x.Nivel, NoRegistrado: true}
 }
 
 func (s *Svc) directoPublico(ctx context.Context, c compref.Comp) (*Directo, error) {
@@ -203,13 +204,14 @@ func (s *Svc) directoPublico(ctx context.Context, c compref.Comp) (*Directo, err
 			}
 			// The lifter on the platform owns the lights when the desk carries their verdict: a lifter without a GR
 			// Cup profile, or of another sesion of a mixed group, never reaches the intentos of this sesion (the
-			// intentos-based ultimo would stay on an older athlete of the sesion while the judge keeps pressing).
-			if mesa != nil && mesa.Turno.Actual != nil && mesa.Turno.Actual.Resultado != "" {
-				propia := last != nil && mesa.Turno.Actual.AtletaID != nil && last.AtletaID == *mesa.Turno.Actual.AtletaID &&
-					last.Mov == mesa.Turno.Actual.Movimiento && last.Numero == mesa.Turno.Actual.Numero
+			// intentos-based ultimo would stay on an older athlete of the sesion). The verdict is HELD while the
+			// desk moves to the next lifter, so the snapshot never flashes the sesion's older athlete in between.
+			if mesa != nil && mesa.Veredicto != nil {
+				propia := last != nil && mesa.Veredicto.AtletaID != nil && last.AtletaID == *mesa.Veredicto.AtletaID &&
+					last.Mov == mesa.Veredicto.Movimiento && last.Numero == mesa.Veredicto.Numero
 				if !propia {
-					u := desdeMesa(p, mesa.Turno.Actual)
-					u.Resultado, u.JuzgadoAt = mesa.Turno.Actual.Resultado, mesa.JuzgadoAt
+					u := desdeMesa(p, mesa.Veredicto)
+					u.Resultado, u.JuzgadoAt = mesa.Veredicto.Resultado, mesa.JuzgadoAt
 					d.Ultimo = u
 				}
 			}

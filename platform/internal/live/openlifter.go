@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -69,6 +70,8 @@ type TurnoAtletaOL struct {
 	// for lifters without a GR Cup profile, or of another sesion of a mixed group, whose verdicts never reach the
 	// intentos of the sesion the live shows.
 	Resultado string `json:"resultado,omitempty" enum:"valido,nulo"`
+	// Nivel AEP of the lifter (the athlete's own when linked; the desk meet's for its day otherwise).
+	Nivel string `json:"nivel,omitempty" enum:"aep2,aep3"`
 }
 
 // TurnoOL is the desk's lifting order.
@@ -82,9 +85,12 @@ type turnoMesa struct {
 	Sesion     uuid.UUID `json:"sesion"`
 	Movimiento string    `json:"movimiento"`
 	Turno      TurnoOL   `json:"turno"`
-	// When the lifter on the platform has a verdict from the desk, when the live stored it (the frontend holds
-	// the chip for 8 s from this moment; a re-sent identical turno never refreshes it).
-	JuzgadoAt *time.Time `json:"juzgadoAt,omitempty"`
+	// The last verdict the desk carried for its lifter on the platform, held while the desk moves to the next
+	// one (the snapshot's ultimo keeps it and the frontend's window expires it; falling back to the intentos of
+	// the sesion would flash an older athlete on every transition). JuzgadoAt is when that verdict arrived: a
+	// re-sent identical turno reuses it, so the stored JSON stays stable between syncs.
+	Veredicto *TurnoAtletaOL `json:"veredicto,omitempty"`
+	JuzgadoAt *time.Time     `json:"juzgadoAt,omitempty"`
 }
 
 func (s *Svc) turnoKey(cid uuid.UUID) string { return s.a.Keys.Of("live", "turno-mesa", cid.String()) }
@@ -106,11 +112,24 @@ func (s *Svc) guardarTurno(ctx context.Context, cid, sesion uuid.UUID, t *TurnoO
 	if err != nil || e.Fase != "en_directo" || e.SesionID == nil || *e.SesionID != sesion {
 		return
 	}
-	v, err := json.Marshal(turnoMesa{Sesion: *e.SesionID, Movimiento: e.Movimiento, Turno: *t, JuzgadoAt: juzgadoDe(t)})
+	raw, _ := s.a.Redis.Get(ctx, s.turnoKey(cid)).Bytes()
+	var previa turnoMesa
+	// Mismo intento en plataforma (atleta, intento y veredicto): se reutiliza el veredicto y su sello, y el JSON
+	// queda estable entre syncs (la deduplicación de abajo funciona y el chip del frontend expira a los 8 s de
+	// su momento real). Un turno distinto sella con el momento de la llegada.
+	juzgado := juzgadoDe(t)
+	if json.Unmarshal(raw, &previa) == nil && reflect.DeepEqual(previa.Turno, *t) {
+		juzgado = previa.JuzgadoAt
+	}
+	veredicto := previa.Veredicto
+	if t.Actual != nil && t.Actual.Resultado != "" {
+		veredicto = t.Actual // el veredicto nuevo lo sostiene el turno hasta que llegue el siguiente
+	}
+	v, err := json.Marshal(turnoMesa{Sesion: *e.SesionID, Movimiento: e.Movimiento, Turno: *t, Veredicto: veredicto, JuzgadoAt: juzgado})
 	if err != nil {
 		return
 	}
-	if old, _ := s.a.Redis.Get(ctx, s.turnoKey(cid)).Result(); old == string(v) {
+	if string(raw) == string(v) {
 		return
 	}
 	if err := s.a.Redis.Set(ctx, s.turnoKey(cid), v, 12*time.Hour).Err(); err != nil {
@@ -191,9 +210,8 @@ func (s *Svc) guardarRachaSeguimiento(ctx context.Context, cid uuid.UUID, r *rac
 	}
 }
 
-// leerTurno is the desk's order when it belongs to the sesion and lift the live shows.
-// leerTurno is the desk's order (with the verdict's timestamp, when carried) when it belongs to the sesion and
-// lift the live shows.
+// leerTurno is the desk's order (with the verdict it carries, if any) when it belongs to the sesion and lift
+// the live shows.
 func (s *Svc) leerTurno(ctx context.Context, cid, sesion uuid.UUID, mov string) *turnoMesa {
 	v, err := s.a.Redis.Get(ctx, s.turnoKey(cid)).Bytes()
 	if err != nil {
