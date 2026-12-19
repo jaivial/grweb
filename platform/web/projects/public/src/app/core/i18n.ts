@@ -89,7 +89,7 @@ export class DivisionPipe implements PipeTransform {
   }
 }
 
-const CON_EN = /^\/api\/competiciones\/[a-z0-9-]+(\/(horarios|entradas|rifa(\/items)?))?$/;
+const CON_EN = /^\/api\/competiciones\/[a-z0-9-]+(\/(horarios|entradas|rifa(\/items)?|sorteo\/ganadores))?$/;
 
 /** On /en pages, GETs to those APIs carry ?lang=en so the API overlays its English texts. */
 export const langInterceptor: HttpInterceptorFn = (req, next) =>
