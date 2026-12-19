@@ -971,9 +971,9 @@ export class PantallaPublicaPage {
   });
   private readonly reciente = computed(() => {
     const clave = this.recibidoClave();
-    return clave !== '' && clave === this.ultimoClave() && this.ahora() - this.recibidoEn() < 2000;
+    return clave !== '' && clave === this.ultimoClave() && this.ahora() - this.recibidoEn() < 5000;
   });
-  /** The judged attempt stays 2 s with its lights, then the next athlete (the desk may keep the judged lifter as its
+  /** The judged attempt stays 5 s with its lights, then the next athlete (the desk may keep the judged lifter as its
    *  current one for a while: the card advances to the desk's next lifter instead of parking on the judged one). */
   protected readonly foco = computed<EnPlataforma | undefined>(() => {
     const d = this.dir();
