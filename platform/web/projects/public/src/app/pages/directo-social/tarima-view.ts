@@ -109,6 +109,7 @@ export class Clasificacion {
   protected intentos(f: Fila, m: Mov): string {
     return `${this.t().mov[m]}: ` + (f.intentos[m] ?? []).map((c) => (c.resultado === 'pendiente' ? '·' : c.resultado === 'renuncia' ? '—' : (c.resultado === 'nulo' ? '✗ ' : '') + kg(c.peso))).join(' / ');
   }
+  protected readonly nivelAep = (n?: string) => (n === 'aep2' ? 'AEP 2' : n === 'aep3' ? 'AEP 3' : '');
 }
 
 /** «LIFT» / «NO LIFT» chip colours (Figma 393:122185 / 393:122210): OpenLifter only knows good / no lift, no judges' lights. */
@@ -196,7 +197,7 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
             @if (categoria(); as c) {
               <div class="flex flex-col gap-3">
                 <gr-select tipo="campo" [attr.aria-label]="t().categoria" [ngModel]="c.clave" (ngModelChange)="cat_.set($event); abierto.set(0)">
-                  @for (o of d.clasificacion; track o.clave) { <option [value]="o.clave">{{ t().sexo(o.sexo) }} · {{ cat(o.categoria) }} kg</option> }
+                  @for (o of categoriasVisibles(); track o.clave) { <option [value]="o.clave">{{ t().sexo(o.sexo) }} · {{ cat(o.categoria) }} kg</option> }
                 </gr-select>
                 <p class="text-[12px] text-[#6b7280]">{{ t().ordenado }}</p>
                 <ul>
@@ -209,7 +210,7 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
                         } @else {
                           <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-bg-raised"><gr-icon name="user" [size]="18" class="text-text-tertiary" /></span>
                         }
-                        <span class="flex min-w-0 flex-1 flex-col gap-0.5"><span class="truncate text-[15px] font-semibold">{{ f.nombre }}</span><span class="truncate text-[12px] text-text-tertiary">{{ f.club || t().independiente }}</span></span>
+                        <span class="flex min-w-0 flex-1 flex-col gap-0.5"><span class="truncate text-[15px] font-semibold">{{ f.nombre }}</span><span class="truncate text-[12px] text-text-tertiary">{{ f.club || t().independiente }} · {{ cat(c.categoria) }} kg{{ f.nivel ? ' · ' + nivel(f.nivel) : '' }}</span></span>
                         <span class="flex flex-col items-end">
                           @if (f.total || f.subtotal) { <span class="font-display text-[20px] leading-tight">{{ kg(f.total || f.subtotal) }}</span><span class="font-mono text-[10px] text-[#6b7280]">{{ f.total ? 'kg' : t().kgParcial }}</span> }
                           @else { <span class="font-mono text-[13px] text-text-tertiary">{{ f.sinTotal ? t().sinTotal : '—' }}</span> }
@@ -268,6 +269,7 @@ export class TarimaView {
   protected readonly t = this.i18n.dict(T);
   protected readonly tab = signal<'tarima' | 'clasificacion' | 'horario'>('tarima');
   protected readonly cat_ = signal('');
+  protected readonly sexo_ = signal<'F' | 'M' | ''>('');
   protected readonly abierto = signal(0);
   protected readonly sinFoto = signal(new Set<string>());
   /** undefined = not loaded yet; null = not published or failed. */
@@ -357,10 +359,30 @@ export class TarimaView {
     const a = d.actual;
     return this.cat_() || (a ? a.sexo + a.categoria : '');
   });
-  protected readonly categoria = computed<Categoria | undefined>(() => {
+  /** Las categorías de la clasificación agrupadas por sexo (pestañas Masculino / Femenino). */
+  protected readonly porSexo = computed(() => {
+    const grupos: Record<'F' | 'M', Categoria[]> = { F: [], M: [] };
+    for (const c of this.directo().clasificacion) (grupos[c.sexo] ??= []).push(c);
+    return grupos;
+  });
+  /** El sexo de la pestaña activa; '' = sin pestañas (una sola categoría o sin datos). */
+  protected readonly sexoActivo = computed<'F' | 'M' | ''>(() => {
+    const g = this.porSexo();
+    const conDatos = (['F', 'M'] as const).filter((s) => g[s].length);
+    if (conDatos.length <= 1) return conDatos[0] ?? '';
+    const elegido = this.sexo_();
+    return elegido && g[elegido]?.length ? elegido : conDatos[0];
+  });
+  /** Las categorías de la pestaña de sexo activa (todas cuando no hay pestañas). */
+  protected readonly categoriasVisibles = computed<Categoria[]>(() => {
+    const sx = this.sexoActivo();
     const l = this.directo().clasificacion;
+    return sx ? l.filter((c) => c.sexo === sx) : l;
+  });
+  protected readonly categoria = computed<Categoria | undefined>(() => {
     const k = this.catSel();
-    return l.find((c) => c.clave === k || c.sexo + c.categoria === k) ?? l[0];
+    const enSexo = this.categoriasVisibles();
+    return enSexo.find((c) => c.clave === k || c.sexo + c.categoria === k) ?? enSexo[0] ?? this.directo().clasificacion[0];
   });
 
   /** Day of the schedule shown: today (Madrid) when it is a competition day, else the first one. */

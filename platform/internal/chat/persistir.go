@@ -216,7 +216,8 @@ func (s *Svc) inyectarEvento(ctx context.Context, e events.Event) error {
 				s.a.Log.Warn("mensaje de donativo descartado", "code", res.Code, "detalle", res.Detalle, "competicion", e.CompetitionID)
 			}
 		}
-		return s.inyectar(ctx, e.CompetitionID, dia, item{T: "donacion", Alias: alias, Importe: d.Importe, Coins: d.Coins, Texto: texto, Ts: time.Now().UnixMilli(), Dia: dia})
+		_, err := s.inyectar(ctx, e.CompetitionID, dia, item{T: "donacion", Alias: alias, Importe: d.Importe, Coins: d.Coins, Texto: texto, Ts: time.Now().UnixMilli(), Dia: dia})
+		return err
 	case "patrocinio.banner":
 		var b struct {
 			BannerID       string `json:"bannerId"`
@@ -234,9 +235,34 @@ func (s *Svc) inyectarEvento(ctx context.Context, e events.Event) error {
 		if !diaValido(dia) {
 			dia = hoy()
 		}
-		return s.inyectar(ctx, e.CompetitionID, dia, item{T: "banner", BannerID: b.BannerID, Patrocinador: b.Patrocinador, ImagenUrl: b.ImagenUrl, ImagenMovilUrl: b.ImagenMovilUrl, ClicUrl: b.ClicUrl, Tier: b.Tier, Ts: time.Now().UnixMilli(), Dia: dia})
+		id, err := s.inyectar(ctx, e.CompetitionID, dia, item{T: "banner", BannerID: b.BannerID, Patrocinador: b.Patrocinador, ImagenUrl: b.ImagenUrl, ImagenMovilUrl: b.ImagenMovilUrl, ClicUrl: b.ClicUrl, Tier: b.Tier, Ts: time.Now().UnixMilli(), Dia: dia})
+		if err != nil {
+			return err
+		}
+		return s.guardarBanner(ctx, e.CompetitionID, dia, id, b)
 	case "fans.baneado":
 		return s.baneado(ctx, e)
+	}
+	return nil
+}
+
+// guardarBanner keeps the shown banner for the history (interleaved by its moment; never a chat message: it
+// does not take part in moderation, reports or counts). Best effort: the room already carries the frame.
+func (s *Svc) guardarBanner(ctx context.Context, cid, dia, id string, b struct {
+	BannerID       string `json:"bannerId"`
+	Patrocinador   string `json:"patrocinador"`
+	ImagenUrl      string `json:"imagenUrl"`
+	ImagenMovilUrl string `json:"imagenMovilUrl"`
+	ClicUrl        string `json:"clicUrl"`
+	Tier           string `json:"tier"`
+	Dia            string `json:"dia"`
+}) error {
+	// created_at = the millisecond of the stream id (like descargar() for the messages): the history cursor
+	// compares created_at AND the id numerically, and the two have to agree or pages can skip banners.
+	if _, err := s.a.DB.Exec(ctx, `INSERT INTO banners (id, competition_id, dia, banner_id, patrocinador, imagen_url, imagen_movil_url, clic_url, tier, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, to_timestamp($10/1000.0)) ON CONFLICT DO NOTHING`,
+		id, cid, dia, b.BannerID, b.Patrocinador, b.ImagenUrl, b.ImagenMovilUrl, b.ClicUrl, b.Tier, tsDeID(id)); err != nil {
+		s.a.Log.Warn("chat: banner del historial", "cid", cid, "banner", b.BannerID, "err", err)
 	}
 	return nil
 }
@@ -285,7 +311,7 @@ func (s *Svc) baneado(ctx context.Context, e events.Event) error {
 		if _, err := s.a.Redis.XDel(ctx, nombre, m.ID).Result(); err == nil {
 			borrados++
 			// el id del mensaje borrado viaja en «mensajeId» (el lector de la sala pisa «id»)
-			_ = s.inyectar(ctx, e.CompetitionID, dia, item{T: "borrado", MensajeID: m.ID, Motivo: "baneado", Ts: time.Now().UnixMilli()})
+			_, _ = s.inyectar(ctx, e.CompetitionID, dia, item{T: "borrado", MensajeID: m.ID, Motivo: "baneado", Ts: time.Now().UnixMilli()})
 			_, _ = s.a.DB.Exec(ctx, `UPDATE mensajes SET borrado = true WHERE id = $1 AND competition_id = $2 AND dia = $3`, m.ID, e.CompetitionID, dia)
 		}
 	}

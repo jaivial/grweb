@@ -117,13 +117,12 @@ func (s *Svc) guardarTurno(ctx context.Context, cid, sesion uuid.UUID, t *TurnoO
 	// Mismo intento en plataforma (atleta, intento y veredicto): se reutiliza el veredicto y su sello, y el JSON
 	// queda estable entre syncs (la deduplicación de abajo funciona y el chip del frontend expira a los 8 s de
 	// su momento real). Un turno distinto sella con el momento de la llegada.
-	juzgado := juzgadoDe(t)
-	if json.Unmarshal(raw, &previa) == nil && reflect.DeepEqual(previa.Turno, *t) {
-		juzgado = previa.JuzgadoAt
-	}
-	veredicto := previa.Veredicto
-	if t.Actual != nil && t.Actual.Resultado != "" {
-		veredicto = t.Actual // el veredicto nuevo lo sostiene el turno hasta que llegue el siguiente
+	// El veredicto de la mesa se sostiene (con su sello) mientras la barra no cambie; un turno nuevo con
+	// veredicto lo reemplaza con el momento de la llegada. Sin esto, al avanzar la mesa el veredicto
+	// sostenido perdería su sello y el chip del frontend no tendría su ventana.
+	veredicto, juzgado := previa.Veredicto, previa.JuzgadoAt
+	if t.Actual != nil && t.Actual.Resultado != "" && !reflect.DeepEqual(previa.Turno, *t) {
+		veredicto, juzgado = t.Actual, juzgadoDe(t)
 	}
 	v, err := json.Marshal(turnoMesa{Sesion: *e.SesionID, Movimiento: e.Movimiento, Turno: *t, Veredicto: veredicto, JuzgadoAt: juzgado})
 	if err != nil {

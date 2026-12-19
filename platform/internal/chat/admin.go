@@ -359,7 +359,7 @@ func (s *Svc) borrarMensaje(ctx context.Context, in *borrarIn) (*struct{}, error
 	}
 	_, _ = s.a.DB.Exec(ctx, `UPDATE mensajes SET borrado = true WHERE id = $1 AND competition_id = $2 AND dia = $3`, in.ID, in.CID, dia)
 	// el id del mensaje borrado viaja en «mensajeId»: el lector de la sala pisa «id» con el id de la entrada
-	_ = s.inyectar(ctx, in.CID.String(), dia, item{T: "borrado", MensajeID: in.ID, Ts: time.Now().UnixMilli()})
+	_, _ = s.inyectar(ctx, in.CID.String(), dia, item{T: "borrado", MensajeID: in.ID, Ts: time.Now().UnixMilli()})
 	if err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
 		return events.Enqueue(ctx, tx, events.New(ctx, "chat.mensaje_borrado", map[string]any{"id": in.ID, "dia": dia, "por": actor(ctx)},
 			events.Competition(in.CID.String()), events.ForPermission("directo.operar"), events.Subject("mensaje:"+in.ID)))
