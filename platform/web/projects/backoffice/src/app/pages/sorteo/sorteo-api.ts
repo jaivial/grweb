@@ -10,6 +10,7 @@ export interface SorteoItem {
   createdAt: string;
   totalParticipantes: number;
   totalGanadores: number;
+  items?: { id: string; nombre: string }[];
 }
 
 /** One person with a cash ticket in the in-person draw (raffle …/sorteo/participantes). */
@@ -22,6 +23,8 @@ export interface ParticipanteSorteo {
 /** One draw of the in-person raffle (raffle …/sorteo/realizar and …/sorteo/historial). */
 export interface ResultadoSorteo {
   id: string;
+  sorteoId: string;
+  sorteoNombre?: string;
   participanteId: string;
   participanteNombre: string;
   total: number;
@@ -104,7 +107,18 @@ export class SorteoApi {
     return firstValueFrom(this.http.post<ResultadoSorteo>(`${this.b(cid)}/realizar`, {}, { params: { sorteoId: sid } }));
   }
 
-  async historial(cid: string, sid: string): Promise<ResultadoSorteo[]> {
-    return (await firstValueFrom(this.http.get<{ items: ResultadoSorteo[] | null }>(`${this.b(cid)}/historial`, { params: { sorteoId: sid } }))).items ?? [];
+  async historial(cid: string, sid?: string): Promise<ResultadoSorteo[]> {
+    const params = sid ? { sorteoId: sid } : undefined;
+    return (await firstValueFrom(this.http.get<{ items: ResultadoSorteo[] | null }>(`${this.b(cid)}/historial`, { params }))).items ?? [];
+  }
+
+  /** Lig (o reemplaza) los items de un sorteo: su ganador se asigna automáticamente al sortear. */
+  async ligarItems(cid: string, sid: string, items: string[]): Promise<SorteoItem[]> {
+    return (await firstValueFrom(this.http.put<{ items: SorteoItem[] | null }>(`${this.b(cid)}/sorteos/${sid}/items`, { items }))).items ?? [];
+  }
+
+  /** Elimina el sorteo (workspace): participantes, resultados y la vinculación de sus items (los items se conservan). */
+  async borrarSorteo(cid: string, sid: string): Promise<void> {
+    await firstValueFrom(this.http.delete(`${this.b(cid)}/sorteos/${sid}`));
   }
 }
