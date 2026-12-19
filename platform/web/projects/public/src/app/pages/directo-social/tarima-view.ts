@@ -15,7 +15,7 @@ const T = {
   es: {
     mov: MOV,
     atleta: 'Atleta', cat: 'Cat.', peso: 'Peso', sentadilla: 'Sentadilla', banca: 'Banca', muerto: 'P. muerto', total: 'Total',
-    privado: 'Perfil privado', independiente: 'Independiente', noRegistrado: 'Atleta no registrado en GR Cup', sinTotal: 'Sin total', subtotal: 'Subtotal provisional', kgTotal: 'kg total', parcial: 'parcial',
+    privado: 'Perfil privado', independiente: 'Independiente', noRegistrado: 'Atleta no dado de alta en grscup.com', sinTotal: 'Sin total', subtotal: 'Subtotal provisional', kgTotal: 'kg total', parcial: 'parcial',
     pesoCorporal: 'Peso corporal', puntosGl: 'puntos GL',
     tarima: 'Tarima', tabs: { tarima: 'En la tarima', clasificacion: 'Clasificación', horario: 'Horario' },
     valido: 'LIFT · válido', nulo: 'NO LIFT · nulo', renuncia: 'Renuncia', esperando: 'Esperando intento',
@@ -30,7 +30,7 @@ const T = {
   en: {
     mov: MOV_EN,
     atleta: 'Athlete', cat: 'Cat.', peso: 'Weight', sentadilla: 'Squat', banca: 'Bench', muerto: 'Deadlift', total: 'Total',
-    privado: 'Private profile', independiente: 'Unattached', noRegistrado: 'Athlete not registered on GR Cup', sinTotal: 'No total', subtotal: 'Provisional subtotal', kgTotal: 'kg total', parcial: 'partial',
+    privado: 'Private profile', independiente: 'Unattached', noRegistrado: 'Athlete not on grscup.com', sinTotal: 'No total', subtotal: 'Provisional subtotal', kgTotal: 'kg total', parcial: 'partial',
     pesoCorporal: 'Bodyweight', puntosGl: 'GL points',
     tarima: 'Platform', tabs: { tarima: 'On the platform', clasificacion: 'Standings', horario: 'Schedule' },
     valido: 'LIFT · good', nulo: 'NO LIFT · no lift', renuncia: 'Passed', esperando: 'Waiting for the attempt',
