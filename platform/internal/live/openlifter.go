@@ -301,20 +301,34 @@ func (s *Svc) syncOpenLifter(ctx context.Context, cid uuid.UUID, b SyncOL) (Resu
 				res.Avisos = append(res.Avisos, AvisoOL{x.AtletaID, "No está en los horarios publicados: sus intentos no salen en el directo."})
 				continue
 			}
+			// Los intentos juzgados que la mesa ya no tiene (borrados en OpenLifter) se quitan de la web: una vez por
+			// atleta, también cuando la mesa ya no le manda ningún intento.
+			movs := make([]string, 0, len(x.Intentos))
+			nums := make([]int32, 0, len(x.Intentos))
+			for _, it := range x.Intentos {
+				if it.Peso > 0 {
+					movs = append(movs, it.Movimiento)
+					nums = append(nums, int32(it.Numero))
+				}
+			}
+			tag, err := tx.Exec(ctx, `DELETE FROM intentos cur WHERE cur.competition_id = $1 AND cur.atleta_id = $2 AND cur.resultado <> 'pendiente' AND cur.numero <= 3
+				AND NOT EXISTS (SELECT 1 FROM unnest($3::text[], $4::int[]) AS enviados(mov, numero) WHERE enviados.mov = cur.movimiento AND enviados.numero = cur.numero)`, cid, a.ID, movs, nums)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				res.Correcciones++
+				if err := evento(ctx, tx, cid, "directo.correccion", map[string]any{"sesionId": a.Sesion}); err != nil {
+					return err
+				}
+				t, err = cargarIntentos(ctx, tx, cid) // the deleted ones are no longer «current»
+				if err != nil {
+					return err
+				}
+			}
 			for _, it := range x.Intentos {
 				if it.Peso <= 0 {
 					continue
-				}
-				// Los intentos juzgados que la mesa ya no tiene (borrados en OpenLifter) se quitan de la web.
-				movs := make([]string, 0, len(x.Intentos))
-				nums := make([]int32, 0, len(x.Intentos))
-				for _, it2 := range x.Intentos {
-					movs = append(movs, it2.Movimiento)
-					nums = append(nums, int32(it2.Numero))
-				}
-				if _, err := tx.Exec(ctx, `DELETE FROM intentos cur WHERE cur.competition_id = $1 AND cur.atleta_id = $2 AND cur.resultado <> 'pendiente' AND cur.numero <= 3
-				AND NOT EXISTS (SELECT 1 FROM unnest($3::text[], $4::int[]) AS enviados(mov, numero) WHERE enviados.mov = cur.movimiento AND enviados.numero = cur.numero)`, cid, a.ID, movs, nums); err != nil {
-					return err
 				}
 				if err := s.reconciliar(ctx, tx, cid, a, t.get(a.ID, it.Movimiento, it.Numero), it, por, &res); err != nil {
 					return err
