@@ -417,14 +417,14 @@ export class SorteoPage {
 
   private tabInicial(): Tab {
     const raw = this.route.snapshot.queryParamMap.get('tab');
-    if (this.soloSorteo()) return raw === 'sortear' ? 'sortear' : 'participantes';
+    if (this.soloSorteo()) return raw === 'sortear' || raw === 'ganadores' ? raw : 'participantes';
     return this.todosLosTabs.some((x) => x.v === raw) ? (raw as Tab) : 'participantes';
   }
 
   constructor() {
     if (this.soloSorteo()) {
       const raw = this.route.snapshot.queryParamMap.get('tab');
-      if (raw && raw !== 'participantes' && raw !== 'sortear') void this.router.navigate([], { queryParams: { tab: 'participantes' }, replaceUrl: true });
+      if (raw && raw !== 'participantes' && raw !== 'sortear' && raw !== 'ganadores') void this.router.navigate([], { queryParams: { tab: 'participantes' }, replaceUrl: true });
     }
     effect(() => {
       const cid = this.cid();
@@ -467,6 +467,7 @@ export class SorteoPage {
       const lista = await this.sorteoApi.sorteos(cid);
       if (cid !== this.cid()) return;
       this.sorteos.set(lista);
+      this.completarLiga();
       if (!lista.some((s) => s.id === this.sorteoId())) this.sorteoId.set(lista[0]?.id ?? '');
     } catch {
       if (cid === this.cid() && !this.sorteos()) this.sorteos.set(null);
@@ -512,6 +513,15 @@ export class SorteoPage {
     const mapa: Record<string, string[]> = {};
     for (const so of this.sorteos() ?? []) mapa[so.id] = (so.items ?? []).map((x) => x.id);
     this.ligadosPorSorteo.set(mapa);
+  }
+
+  /** Adds the server links of sorteos not yet in the map (first load, new sorteo) without touching unsaved checks. */
+  private completarLiga(): void {
+    this.ligadosPorSorteo.update((m) => {
+      const n = { ...m };
+      for (const so of this.sorteos() ?? []) n[so.id] ??= (so.items ?? []).map((x) => x.id);
+      return n;
+    });
   }
 
   protected ligadosDe(sorteoId: string): string[] {
