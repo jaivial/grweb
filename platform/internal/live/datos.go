@@ -349,6 +349,7 @@ type Fila struct {
 	Slug         string              `json:"slug,omitempty"`
 	Club         string              `json:"club,omitempty"`
 	Division     string              `json:"division,omitempty"`
+	Nivel        string              `json:"nivel,omitempty" enum:"aep2,aep3"`
 	Iniciales    string              `json:"iniciales"`
 	PesoCorporal *float64            `json:"pesoCorporal,omitempty"`
 	SQ           *float64            `json:"sq,omitempty"`
@@ -437,7 +438,7 @@ func clasificar(p *plan, t tabla, recs []record, k string, publico bool) Categor
 	c.Clave, c.Sexo, c.Categoria, c.Atletas = k, ats[0].Sexo, ats[0].Categoria, len(ats)
 	c.Titulo, c.Corto = titulo(c.Sexo, c.Categoria)
 	for _, a := range ats {
-		f := Fila{AtletaID: a.ID, Nombre: a.Nombre, Slug: a.Slug, Club: a.Club, Division: a.DivisionNombre, Iniciales: iniciales(a.Nombre),
+		f := Fila{AtletaID: a.ID, Nombre: a.Nombre, Slug: a.Slug, Club: a.Club, Division: a.DivisionNombre, Nivel: a.Prueba, Iniciales: iniciales(a.Nombre),
 			PesoCorporal: a.PesoCorporal, Intentos: map[string][3]Celda{}, Completo: true, lote: a.Lote}
 		var total float64
 		todos := true
