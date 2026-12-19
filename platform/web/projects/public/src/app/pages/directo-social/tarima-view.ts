@@ -384,8 +384,8 @@ export class TarimaView {
 
   constructor() {
     if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      this.recibidoClave.set(this.ultimoClave());
-      this.recibidoEn.set(Date.now());
+      // The required input has no value during construction (NG0950): the first effect run — after inputs are set —
+      // stamps the receipt, so a verdict already on screen when the page loads still gets its 2 s.
       effect(() => {
         const clave = this.ultimoClave();
         if (clave && clave !== this.recibidoClave()) {
