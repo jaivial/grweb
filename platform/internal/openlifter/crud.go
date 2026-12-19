@@ -295,8 +295,12 @@ func (s *Svc) registerCRUD() {
 		Mesa       string    `query:"mesa" required:"true" maxLength:"120"`
 	}
 	type intentoIn struct {
-		intentoPath
-		Body IntentoIn
+		CID        uuid.UUID `path:"cid"`
+		EntryID    int       `path:"entryId" minimum:"0"`
+		Movimiento string    `path:"movimiento" doc:"S, B o D (también sq, bp, dl)"`
+		Numero     int       `path:"numero" minimum:"1" maximum:"5" doc:"Intento (1-3; 4 y 5 para récords)"`
+		Mesa       string    `query:"mesa" required:"true" maxLength:"120"`
+		Body       IntentoIn
 	}
 	huma.Register(api, huma.Operation{OperationID: "openlifter-intento-guardar", Method: http.MethodPut, Path: base + "/{entryId}/intentos/{movimiento}/{numero}", Summary: "Crear o cambiar un intento: peso y decisión (pendiente, válido o nulo)", Tags: tag, Security: bearer},
 		func(ctx context.Context, in *intentoIn) (*unaOut, error) {
