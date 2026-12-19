@@ -238,7 +238,7 @@ func TestIntegracionInyectar(t *testing.T) {
 	// abrir primero: el lector arranca en "$" y solo ve entradas posteriores
 	sl := h.abrir(ctx, id)
 	ch := sl.sub()
-	if err := s.inyectar(ctx, id.cid, id.dia, item{T: "banner", BannerID: "b1", Patrocinador: "ACME"}); err != nil {
+	if _, err := s.inyectar(ctx, id.cid, id.dia, item{T: "banner", BannerID: "b1", Patrocinador: "ACME"}); err != nil {
 		t.Fatal(err)
 	}
 	publicarHasta(t, rdb, nombre, item{T: "banner", BannerID: "b1", Patrocinador: "ACME"}, ch)

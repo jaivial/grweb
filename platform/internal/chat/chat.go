@@ -126,22 +126,23 @@ func (s *Svc) streamDe(cid, dia string) string { return s.a.Keys.Of("chat", "sal
 
 // inyectar adds an item to a room stream without waking the room on this pod: the pods with subscribers have
 // the room open and their readers fan it out locally.
-func (s *Svc) inyectar(ctx context.Context, cid, dia string, it item) error {
+func (s *Svc) inyectar(ctx context.Context, cid, dia string, it item) (string, error) {
 	b, err := json.Marshal(it)
 	if err != nil {
-		return err
+		return "", err
 	}
 	nombre := s.streamDe(cid, dia)
-	if err := s.a.Redis.XAdd(ctx, &redis.XAddArgs{
+	id, err := s.a.Redis.XAdd(ctx, &redis.XAddArgs{
 		Stream: nombre,
 		MaxLen: 5000,
 		Approx: true,
 		Values: map[string]any{"d": string(b)},
-	}).Err(); err != nil {
-		return err
+	}).Result()
+	if err != nil {
+		return "", err
 	}
 	s.anotarStream(ctx, nombre)
-	return nil
+	return id, nil
 }
 
 // streamsActivosTTL is how long a room stream stays in the shared registry after its last entry.
