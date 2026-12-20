@@ -25,9 +25,9 @@ func TestCalcularResultados(t *testing.T) {
 		// tres nulos en banca: sin total
 		f(3, "Nulo", "M", "AEP3", 95, []float64{150}, []float64{100, 100, 100}, []float64{200}, [3][]int{{1}, {-1, -1, -1}, {1}}, nil),
 		// sin peso corporal: la categoría declarada
-		f(4, "Mujer", "F", "AEP2", 60, []float64{100}, []float64{50}, []float64{120}, [3][]int{{1}, {1}, {1}}, nil),
+		f(4, "Mujer", "F", "AEP2", 0, []float64{100}, []float64{50}, []float64{120}, [3][]int{{1}, {1}, {1}}, nil),
 	}
-	r := calcularResultados(map[string]map[string]any{"m": meet}, map[string][]*fila{"m": filas})
+	r := calcularResultados(map[string]map[string]any{"m": meet}, map[string][]*fila{"m": filas}, map[string]map[int]grupoOficial{"m": {4: {Categoria: "63"}}})
 	if r.Levantadores != 4 || len(r.Niveles) != 2 || r.Niveles[0].Nivel != "aep2" || r.Niveles[1].Nivel != "aep3" {
 		t.Fatalf("niveles: %+v", r.Niveles)
 	}
@@ -65,7 +65,7 @@ func TestCategoriaDe(t *testing.T) {
 		e    Entrada
 		want string
 	}{{Entrada{BodyweightKg: 104.2}, "-105"}, {Entrada{BodyweightKg: 121}, "120+"}, {Entrada{IntendedWeightClassKg: "120+"}, "120+"}, {Entrada{IntendedWeightClassKg: "105"}, "-105"}} {
-		if g := categoriaDe(c.e, cl); g != c.want {
+		if g := categoriaDe(c.e, cl, ""); g != c.want {
 			t.Errorf("%+v: %s, quiero %s", c.e, g, c.want)
 		}
 	}

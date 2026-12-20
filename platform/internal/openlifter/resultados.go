@@ -107,11 +107,15 @@ func clasesDe(meet map[string]any, sexo string) []float64 {
 
 func numero(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
-// categoriaDe is the weight class by the bodyweight (the declared one while there is no weigh-in): «-83», «120+».
-func categoriaDe(e Entrada, clases []float64) string {
+// categoriaDe is the weight class by the bodyweight (before the weigh-in, the declared one or the official list's):
+// «-83», «120+».
+func categoriaDe(e Entrada, clases []float64, oficial string) string {
 	p := e.BodyweightKg
 	if p <= 0 {
 		d := strings.TrimSpace(e.IntendedWeightClassKg)
+		if d == "" {
+			d = strings.TrimSpace(oficial)
+		}
 		if d == "" {
 			return ""
 		}
@@ -133,6 +137,9 @@ func categoriaDe(e Entrada, clases []float64) string {
 
 // ordenCategoria: -43 … -120, 120+.
 func ordenCategoria(c string) float64 {
+	if c == "" {
+		return 1e9 // without a class: last
+	}
 	f, _ := strconv.ParseFloat(strings.Trim(c, "+-"), 64)
 	if strings.HasSuffix(c, "+") {
 		f += 0.5
@@ -177,8 +184,9 @@ func fallados(xs []IntentoPublico) bool {
 	return true
 }
 
-// calcularResultados builds the public results from the entries of the desks (one or more meets).
-func calcularResultados(meets map[string]map[string]any, filas map[string][]*fila) ResultadosOL {
+// calcularResultados builds the public results from the entries of the desks (one or more meets); oficiales gives the
+// weight class of the official list per desk and entry (fallback before the weigh-in).
+func calcularResultados(meets map[string]map[string]any, filas map[string][]*fila, oficiales map[string]map[int]grupoOficial) ResultadosOL {
 	type clave struct{ nivel, sexo, cat string }
 	grupos := map[clave][]LevantadorPublico{}
 	total := 0
@@ -191,7 +199,7 @@ func calcularResultados(meets map[string]map[string]any, filas map[string][]*fil
 				continue
 			}
 			nivel := nivelDivision(e.Divisions)
-			cat := categoriaDe(e, clasesDe(meet, sexo))
+			cat := categoriaDe(e, clasesDe(meet, sexo), oficiales[mesa][f.EntryID].Categoria)
 			l := LevantadorPublico{Nombre: e.Name, Club: e.Team, PesoCorporal: e.BodyweightKg, Intentos: map[string][]IntentoPublico{},
 				Registrado: f.AtletaID != nil && (f.Vinculo == "auto" || f.Vinculo == "confirmado")}
 			var sq, bp, dl []IntentoPublico
@@ -295,33 +303,41 @@ func (s *Svc) resultados(ctx context.Context, cid uuid.UUID) (ResultadosOL, erro
 		return c.r, nil
 	}
 	s.resMu.mu.Unlock()
-	rows, err := s.a.DB.Query(ctx, `SELECT mesa, meet FROM meets WHERE competition_id = $1`, cid)
+	rows, err := s.a.DB.Query(ctx, `SELECT mesa, meet, niveles FROM meets WHERE competition_id = $1`, cid)
 	if err != nil {
 		return ResultadosOL{}, err
 	}
 	meets := map[string]map[string]any{}
+	nivs := map[string]niveles{}
 	for rows.Next() {
 		var mesa string
 		var meet map[string]any
-		if err := rows.Scan(&mesa, &meet); err != nil {
+		var raw map[string]string
+		if err := rows.Scan(&mesa, &meet, &raw); err != nil {
 			rows.Close()
 			return ResultadosOL{}, err
 		}
-		meets[mesa] = meet
+		meets[mesa], nivs[mesa] = meet, leerNiveles(raw)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return ResultadosOL{}, err
 	}
 	filas := map[string][]*fila{}
+	oficiales := map[string]map[int]grupoOficial{}
 	for mesa := range meets {
 		fs, err := cargar(ctx, s.a.DB, cid, mesa)
 		if err != nil {
 			return ResultadosOL{}, err
 		}
 		filas[mesa] = fs
+		nombres := map[int]string{}
+		for _, f := range fs {
+			nombres[f.EntryID] = f.Datos.Name
+		}
+		oficiales[mesa] = s.gruposOficiales(ctx, cid, mesa, nivs[mesa], nombres)
 	}
-	r := calcularResultados(meets, filas)
+	r := calcularResultados(meets, filas, oficiales)
 	r.Actualizado = time.Now().UTC()
 	s.resMu.mu.Lock()
 	if s.resMu.m == nil {
