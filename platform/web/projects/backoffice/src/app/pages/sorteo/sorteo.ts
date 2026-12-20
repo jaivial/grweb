@@ -6,7 +6,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router } from '@angular/router';
-import { GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSheet, GrSkeleton, GrToasts } from '@grcup/ui';
+import { GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSelect, GrSheet, GrSkeleton, GrToasts } from '@grcup/ui';
 import { Auth } from '../../core/auth';
 import { Competitions } from '../../core/competitions';
 import { Realtime } from '../../core/realtime';
@@ -43,7 +43,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
  *  create/edit an object with its BunnyCDN photo and (optionally) the winning ticket of each object. */
 @Component({
   selector: 'bo-sorteo',
-  imports: [SorteoParticipantes, SorteoResultados, SorteoSortear, SorteoSelector, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSheet, GrSkeleton],
+  imports: [SorteoParticipantes, SorteoResultados, SorteoSortear, SorteoSelector, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSelect, GrSheet, GrSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `.cdk-drag-preview{box-shadow:0 12px 32px rgb(0 0 0/.5)}.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:transform .2s ease}@media (prefers-reduced-motion:reduce){.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:none}}`,
   template: `
@@ -85,10 +85,11 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
       }
       @if (tab() === 'sortear' && sorteoId()) {
         <gr-field label="Premio que se sortea" for="premio-sorteo">
-          <select grInput id="premio-sorteo" [ngModel]="premioActual()" (ngModelChange)="elegirPremio($event)">
+          <gr-select id="premio-sorteo" etiqueta="Premio que se sortea" aria-label="Premio que se sortea"
+            [hojaHasta]="1280" [value]="premioActual()" (valorChange)="elegirPremio($event)">
             <option value="">Asignación automática del sorteo</option>
             @for (it of items() ?? []; track it.id) { <option [value]="it.id">{{ it.nombre }}</option> }
-          </select>
+          </gr-select>
         </gr-field>
       }
       <bo-tabs-movil label="Sorteo">
