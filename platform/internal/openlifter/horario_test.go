@@ -79,3 +79,46 @@ func TestAsignacionesDeHorarioSinHorario(t *testing.T) {
 		t.Errorf("sin horario publicado no hay asignaciones: %v", got)
 	}
 }
+
+// Mesa de un día con varias fechas: aunque las sesiones de ayer ya no entren, el flight es el grupo del listado
+// oficial (Ord. 9xx = grupo 9 = I) y el lote su orden oficial, así no se repiten las letras de los grupos de ayer.
+func TestAsignacionesDeHorarioGrupoDelListadoOficial(t *testing.T) {
+	ana, bea := uuid.New(), uuid.New()
+	hoy := time.Now().In(madrid).Format("2006-01-02")
+	f, _ := time.Parse("2006-01-02", hoy)
+	filas := []*fila{
+		{EntryID: 1, AtletaID: &ana, Vinculo: "confirmado", Datos: Entrada{Name: "Ana"}},
+		{EntryID: 2, AtletaID: &bea, Vinculo: "confirmado", Datos: Entrada{Name: "Bea"}},
+	}
+	links := map[int]uuid.UUID{1: ana, 2: bea}
+	sn := &horarioPublicado{Numero: 11, Dias: []diaHorario{
+		diaAep2(f.AddDate(0, 0, -1).Format("2006-01-02"), 9, uuid.New(), 1),
+		{Fecha: hoy, Sesiones: []sesionHorario{{Prueba: "aep3", Inicio: f.Add(8 * time.Hour),
+			Atletas: []atletaHorario{{ID: ana, Lote: 1}, {ID: bea, Lote: 2}}}}},
+	}}
+	meet := map[string]any{"date": "2026-12-18", "lengthDays": float64(1)}
+	grupos := map[int]grupoOficial{1: {Grupo: 1, Global: 9, Orden: 917}, 2: {Grupo: 2, Global: 10, Orden: 1012}}
+	got := asignacionesDeHorario(meet, filas, links, sn, nil, "", grupos)
+	quiero := map[int]asignacionHorario{
+		1: {EntryID: 1, Day: 1, Platform: 1, Flight: "I", Lot: 917},
+		2: {EntryID: 2, Day: 1, Platform: 1, Flight: "J", Lot: 1012},
+	}
+	if len(got) != len(quiero) {
+		t.Fatalf("asignaciones = %v, quiero %d", got, len(quiero))
+	}
+	for _, a := range got {
+		if a != quiero[a.EntryID] {
+			t.Errorf("entrada %d: %+v, quiero %+v", a.EntryID, a, quiero[a.EntryID])
+		}
+	}
+}
+
+func TestGlobalesOficiales(t *testing.T) {
+	d18 := time.Date(2026, 12, 18, 16, 0, 0, 0, time.UTC)
+	d20 := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
+	ofs := []oficial{{Sesion: 5, Grupo: 2, Inicio: d20}, {Sesion: 1, Grupo: 1, Inicio: d18}, {Sesion: 5, Grupo: 1, Inicio: d20}, {Sesion: 1, Grupo: 2, Inicio: d18}}
+	g := globalesOficiales(ofs)
+	if g[[2]int{1, 1}] != 1 || g[[2]int{1, 2}] != 2 || g[[2]int{5, 1}] != 3 || g[[2]int{5, 2}] != 4 {
+		t.Errorf("grupos globales = %v", g)
+	}
+}
