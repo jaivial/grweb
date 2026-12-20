@@ -341,6 +341,7 @@ func (s *Svc) trabajadorOficiales(ctx context.Context) {
 // list) and Orden its official order («Ord.», 910).
 type grupoOficial struct {
 	Grupo, Global, Orden int
+	Categoria            string // weight class of the list («105», «120+»)
 }
 
 // gruposOficiales: the official group of each desk entry, by its name among the official rows of the desk's levels
@@ -359,7 +360,7 @@ func (s *Svc) gruposOficiales(ctx context.Context, cid uuid.UUID, mesa string, n
 	porClave := map[string][]grupoOficial{}
 	porID := map[uuid.UUID]grupoOficial{}
 	for _, o := range ofs {
-		g := grupoOficial{Grupo: o.Grupo, Global: global[[2]int{o.Sesion, o.Grupo}], Orden: o.Orden}
+		g := grupoOficial{Grupo: o.Grupo, Global: global[[2]int{o.Sesion, o.Grupo}], Orden: o.Orden, Categoria: o.Categoria}
 		porClave[clave(o.Nombre)] = append(porClave[clave(o.Nombre)], g)
 		porID[o.ID] = g
 	}

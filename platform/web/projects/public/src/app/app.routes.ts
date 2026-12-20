@@ -61,7 +61,11 @@ const paginas: Routes = [
       { path: 'fantasy/palmares', loadComponent: () => import('./pages/fantasy/palmares').then((m) => m.PalmaresPage) },
     ],
   },
-  { path: 'resultados', loadComponent: () => import('./pages/directo').then((m) => m.ResultadosIndexPage) },
+  // /resultados: results of the competition by AEP level, sex and class (live from the OpenLifter desks);
+  // /ediciones: every edition with its published standings (/resultados/:anio).
+  { path: 'resultados', loadComponent: () => import('./pages/resultados-aep').then((m) => m.ResultadosAepPage) },
+  { path: 'resultados/aep', redirectTo: 'resultados', pathMatch: 'full' },
+  { path: 'ediciones', loadComponent: () => import('./pages/directo').then((m) => m.ResultadosIndexPage) },
   { path: 'resultados/:anio', loadComponent: () => import('./pages/directo').then((m) => m.ResultadosEdicionPage) },
   { path: 'ediciones/:anio', loadComponent: () => import('./pages/directo').then((m) => m.EdicionPage) },
   { path: 'pantalla/:slug', loadComponent: () => import('./pages/directo').then((m) => m.PantallaPublicaPage) },

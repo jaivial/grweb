@@ -78,6 +78,10 @@ type TurnoAtletaOL struct {
 type TurnoOL struct {
 	Actual     *TurnoAtletaOL  `json:"actual,omitempty"`
 	Siguientes []TurnoAtletaOL `json:"siguientes" maxItems:"10"`
+	// Veredicto: the lifter the desk judged last when its bar already moved on (OpenLifter advances the moment
+	// Good / No Lift is pressed, so Actual never carries that verdict). It gives the lights to lifters without a
+	// GR Cup profile, whose verdicts never reach the intentos of the sesion.
+	Veredicto *TurnoAtletaOL `json:"veredicto,omitempty"`
 }
 
 // turnoMesa is the desk's order kept for the public live (Redis, 12 h): valid while the live shows that sesion and lift.
@@ -95,15 +99,6 @@ type turnoMesa struct {
 
 func (s *Svc) turnoKey(cid uuid.UUID) string { return s.a.Keys.Of("live", "turno-mesa", cid.String()) }
 
-// juzgadoDe stamps the moment the desk's verdict arrived (nil while the lifter on the platform is still lifting).
-func juzgadoDe(t *TurnoOL) *time.Time {
-	if t.Actual == nil || t.Actual.Resultado == "" {
-		return nil
-	}
-	n := time.Now()
-	return &n
-}
-
 // guardarTurno keeps the desk's order of the sesion its group resolved to and, when it changed, bumps the live
 // version and emits directo.turno so /en-directo and the arena screen refetch. Only while the live shows that sesion:
 // a desk on another group never paints its order on the sesion in progress.
@@ -114,15 +109,25 @@ func (s *Svc) guardarTurno(ctx context.Context, cid, sesion uuid.UUID, t *TurnoO
 	}
 	raw, _ := s.a.Redis.Get(ctx, s.turnoKey(cid)).Bytes()
 	var previa turnoMesa
+	if len(raw) > 0 && (json.Unmarshal(raw, &previa) != nil || previa.Sesion != *e.SesionID) {
+		previa = turnoMesa{}
+	}
 	// Mismo intento en plataforma (atleta, intento y veredicto): se reutiliza el veredicto y su sello, y el JSON
 	// queda estable entre syncs (la deduplicación de abajo funciona y el chip del frontend expira a los 8 s de
 	// su momento real). Un turno distinto sella con el momento de la llegada.
 	// El veredicto de la mesa se sostiene (con su sello) mientras la barra no cambie; un turno nuevo con
 	// veredicto lo reemplaza con el momento de la llegada. Sin esto, al avanzar la mesa el veredicto
 	// sostenido perdería su sello y el chip del frontend no tendría su ventana.
+	// The verdict of the bar (or, once the bar moved on, the one the desk judged last) replaces the held one with
+	// the moment it arrived; the same verdict re-sent keeps its stamp.
 	veredicto, juzgado := previa.Veredicto, previa.JuzgadoAt
-	if t.Actual != nil && t.Actual.Resultado != "" && !reflect.DeepEqual(previa.Turno, *t) {
-		veredicto, juzgado = t.Actual, juzgadoDe(t)
+	nuevo := t.Actual
+	if nuevo == nil || nuevo.Resultado == "" {
+		nuevo = t.Veredicto
+	}
+	if nuevo != nil && nuevo.Resultado != "" && !reflect.DeepEqual(previa.Veredicto, nuevo) {
+		n := time.Now()
+		veredicto, juzgado = nuevo, &n
 	}
 	v, err := json.Marshal(turnoMesa{Sesion: *e.SesionID, Movimiento: e.Movimiento, Turno: *t, Veredicto: veredicto, JuzgadoAt: juzgado})
 	if err != nil {

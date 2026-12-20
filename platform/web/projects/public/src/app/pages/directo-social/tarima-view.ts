@@ -17,7 +17,7 @@ const T = {
     atleta: 'Atleta', cat: 'Cat.', peso: 'Peso', sentadilla: 'Sentadilla', banca: 'Banca', muerto: 'P. muerto', total: 'Total',
     privado: 'Perfil privado', independiente: 'Independiente', noRegistrado: 'Atleta no dado de alta en grscup.com', sinTotal: 'Sin total', subtotal: 'Subtotal provisional', kgTotal: 'kg total', parcial: 'parcial',
     pesoCorporal: 'Peso corporal', puntosGl: 'puntos GL',
-    tarima: 'Tarima', tabs: { tarima: 'En la tarima', clasificacion: 'Clasificación', horario: 'Horario' },
+    tarima: 'Tarima', porNivel: 'Resultados por nivel AEP y categoría →', tabs: { tarima: 'En la tarima', clasificacion: 'Clasificación', horario: 'Horario' },
     valido: 'LIFT · válido', nulo: 'NO LIFT · nulo', renuncia: 'Renuncia', esperando: 'Esperando intento',
     sexo: (s: string): string => (s === 'F' ? 'Femenino' : s === 'M' ? 'Masculino' : 'Mixto'), intento: ['', '1.er', '2.º', '3.er'], intentoTxt: 'intento',
     intentosDe: (m: string) => 'Intentos de ' + m.toLowerCase(),
@@ -32,7 +32,7 @@ const T = {
     atleta: 'Athlete', cat: 'Cat.', peso: 'Weight', sentadilla: 'Squat', banca: 'Bench', muerto: 'Deadlift', total: 'Total',
     privado: 'Private profile', independiente: 'Unattached', noRegistrado: 'Athlete not on grscup.com', sinTotal: 'No total', subtotal: 'Provisional subtotal', kgTotal: 'kg total', parcial: 'partial',
     pesoCorporal: 'Bodyweight', puntosGl: 'GL points',
-    tarima: 'Platform', tabs: { tarima: 'On the platform', clasificacion: 'Standings', horario: 'Schedule' },
+    tarima: 'Platform', porNivel: 'Results by AEP level and class →', tabs: { tarima: 'On the platform', clasificacion: 'Standings', horario: 'Schedule' },
     valido: 'LIFT · good', nulo: 'NO LIFT · no lift', renuncia: 'Passed', esperando: 'Waiting for the attempt',
     sexo: (s: string): string => (s === 'F' ? 'Women' : s === 'M' ? 'Men' : 'Mixed'), intento: ['', '1st', '2nd', '3rd'], intentoTxt: 'attempt',
     intentosDe: (m: string) => m + ' attempts',
@@ -124,7 +124,7 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
  */
 @Component({
   selector: 'gr-tarima-view',
-  imports: [GrIcon, GrLiveStatus, GrSelect, GrSesionHorario, FormsModule, DivisionPipe],
+  imports: [GrIcon, GrLiveStatus, GrSelect, GrSesionHorario, FormsModule, DivisionPipe, RouterLink, LocPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   styles: `
@@ -194,6 +194,7 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
             </section>
           }
           @case ('clasificacion') {
+            <a [routerLink]="'/resultados' | loc" class="mb-3 inline-flex min-h-11 items-center text-label-s text-accent-text hover:underline">{{ t().porNivel }}</a>
             @if (porSexo().F.length && porSexo().M.length) {
               <div class="mb-3 flex gap-2" role="tablist" [attr.aria-label]="t().categoria">
                 @for (s of sexos; track s) { @if (porSexo()[s].length) {
