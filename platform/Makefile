@@ -20,8 +20,8 @@ build:
 ## images: una imagen por servicio, etiquetada con el commit
 images:
 	@for s in $(SERVICES); do \
-		echo "→ grcup/$$s:$(VERSION)"; \
-		docker build -q --build-arg SVC=$$s --build-arg VERSION=$(VERSION) -t grcup/$$s:$(VERSION) . || exit 1; \
+		echo "→ docker.io/grcup/$$s:$(VERSION)"; \
+		podman build --layers --pull=missing -q --build-arg SVC=$$s --build-arg VERSION=$(VERSION) -t docker.io/grcup/$$s:$(VERSION) . || exit 1; \
 	done
 
 ## dev-up: PostgreSQL 17 + Redis 6.0 (como kraken) + Mailpit + servicios, en local
