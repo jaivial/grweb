@@ -53,6 +53,7 @@ const REDIRECTOS_301: Record<string, string> = {
   '/rifa': '/sorteo',
   '/sorteo/confirmacion': '/sorteo',
   '/directo': '/en-directo',
+  '/resultados/2026': '/resultados',
 };
 app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();

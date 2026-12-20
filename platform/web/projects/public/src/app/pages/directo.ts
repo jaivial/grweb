@@ -366,7 +366,7 @@ const TR = {
                     </ul>
                     <div class="mt-auto flex flex-wrap gap-2 pt-3">
                       @if (x.e.slug === slug) { <a grButton variant="primary" [routerLink]="'/resultados' | loc" iconRight="arrow-right">{{ t().porNivel }}</a> }
-                      @if (x.publicado) { <a grButton variant="outline" [routerLink]="'/resultados/' + x.e.anio | loc" iconRight="arrow-right">{{ t().verResultados }}</a> }
+                      @else if (x.publicado) { <a grButton variant="outline" [routerLink]="'/resultados/' + x.e.anio | loc" iconRight="arrow-right">{{ t().verResultados }}</a> }
                     </div>
                   </div>
                 </article>

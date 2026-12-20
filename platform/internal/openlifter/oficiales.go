@@ -50,8 +50,12 @@ func nivelesMesa(niv niveles, mesa string) []string {
 	return out
 }
 
-func (s *Svc) oficialesDe(ctx context.Context, cid uuid.UUID, nivs []string) ([]oficial, error) {
-	rows, err := s.a.DB.Query(ctx, `SELECT id, nivel, sesion, grupo, orden, nombre, club, categoria, inicio FROM sesiones_oficiales
+type consultaOficiales interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func oficialesDe(ctx context.Context, q consultaOficiales, cid uuid.UUID, nivs []string) ([]oficial, error) {
+	rows, err := q.Query(ctx, `SELECT id, nivel, sesion, grupo, orden, nombre, club, categoria, inicio FROM sesiones_oficiales
 		WHERE competition_id = $1 AND nivel = ANY($2) ORDER BY nivel, orden`, cid, nivs)
 	if err != nil {
 		return nil, err
@@ -70,7 +74,7 @@ func (s *Svc) resolverOficiales(ctx context.Context, cid uuid.UUID, mesa string,
 	if len(nivs) == 0 {
 		return
 	}
-	ofs, err := s.oficialesDe(ctx, cid, nivs)
+	ofs, err := oficialesDe(ctx, s.a.DB, cid, nivs)
 	if err != nil || len(ofs) == 0 {
 		if err != nil {
 			s.a.Log.Warn("sesiones oficiales", "err", err)
@@ -347,12 +351,16 @@ type grupoOficial struct {
 // gruposOficiales: the official group of each desk entry, by its name among the official rows of the desk's levels
 // (an entry matched by hand or by the AI uses its stored official row). Each group is a flight.
 func (s *Svc) gruposOficiales(ctx context.Context, cid uuid.UUID, mesa string, niv niveles, nombres map[int]string) map[int]grupoOficial {
+	return gruposOficialesCon(ctx, s.a.DB, cid, mesa, niv, nombres)
+}
+
+func gruposOficialesCon(ctx context.Context, q consultaOficiales, cid uuid.UUID, mesa string, niv niveles, nombres map[int]string) map[int]grupoOficial {
 	out := map[int]grupoOficial{}
 	nivs := nivelesMesa(niv, mesa)
 	if len(nivs) == 0 {
 		return out
 	}
-	ofs, err := s.oficialesDe(ctx, cid, nivs)
+	ofs, err := oficialesDe(ctx, q, cid, nivs)
 	if err != nil || len(ofs) == 0 {
 		return out
 	}
@@ -369,7 +377,7 @@ func (s *Svc) gruposOficiales(ctx context.Context, cid uuid.UUID, mesa string, n
 			out[id] = gs[0]
 		}
 	}
-	rows, err := s.a.DB.Query(ctx, `SELECT entry_id, oficial_id FROM entradas_oficiales WHERE competition_id = $1 AND mesa = $2 AND oficial_id IS NOT NULL`, cid, mesa)
+	rows, err := q.Query(ctx, `SELECT entry_id, oficial_id FROM entradas_oficiales WHERE competition_id = $1 AND mesa = $2 AND oficial_id IS NOT NULL`, cid, mesa)
 	if err != nil {
 		return out
 	}
