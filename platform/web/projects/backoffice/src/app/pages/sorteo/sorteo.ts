@@ -2,6 +2,7 @@ import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } fro
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -11,7 +12,6 @@ import { Competitions } from '../../core/competitions';
 import { Realtime } from '../../core/realtime';
 import { BoPageHeader, BoToggle, Confirm, Media, errText, BoTabsMovil } from '../../shared/ui';
 import { BoCheckbox } from '../../shared/kit/controls';
-import { PremiosPage } from '../social/premios/premios';
 import { RifaApi, euros, eurosCorto, type RifaConfig, type RifaHistorial, type RifaItem, type RifaItemIn } from './api';
 import { SorteoParticipantes } from './participantes';
 import { SorteoResultados } from './resultados';
@@ -19,7 +19,7 @@ import { SorteoApi, type ResultadoSorteo, type SorteoItem } from './sorteo-api';
 import { SorteoSelector } from './selector';
 import { SorteoSortear } from './sortear';
 
-type Tab = 'participantes' | 'sortear' | 'resultados' | 'items' | 'config' | 'ganadores' | 'historial' | 'premios';
+type Tab = 'participantes' | 'sortear' | 'resultados' | 'items' | 'config' | 'ganadores' | 'historial';
 /** «20/12/2026 21:00» (es-ES, 24 h) ⇄ ISO; native datetime-local follows the browser locale (12 h in en-US). */
 const aLocal = (iso?: string | null) => {
   if (!iso) return '';
@@ -43,7 +43,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
  *  create/edit an object with its BunnyCDN photo and (optionally) the winning ticket of each object. */
 @Component({
   selector: 'bo-sorteo',
-  imports: [PremiosPage, SorteoParticipantes, SorteoResultados, SorteoSortear, SorteoSelector, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSheet, GrSkeleton],
+  imports: [SorteoParticipantes, SorteoResultados, SorteoSortear, SorteoSelector, BoTabsMovil, FormsModule, NgTemplateOutlet, CdkDropList, CdkDrag, CdkDragHandle, BoCheckbox, BoPageHeader, BoToggle, GrBadge, GrButton, GrEmpty, GrField, GrIcon, GrInput, GrSheet, GrSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `.cdk-drag-preview{box-shadow:0 12px 32px rgb(0 0 0/.5)}.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:transform .2s ease}@media (prefers-reduced-motion:reduce){.cdk-drag-animating,.cdk-drop-list-dragging .cdk-drag{transition:none}}`,
   template: `
@@ -55,9 +55,9 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
           @if (e.id && puede()) { <ng-container actions><button grButton variant="secondary" (click)="borrar()">Eliminar item</button></ng-container> }
         </bo-page-header>
       } @else {
-        <bo-page-header [title]="tab() === 'participantes' ? 'Sorteo · participantes' : tab() === 'sortear' ? 'Sorteo · sortear' : tab() === 'resultados' ? 'Sorteo · resultados' : tab() === 'ganadores' ? 'Rifa · ganadores' : tab() === 'historial' ? 'Rifa · historial' : tab() === 'premios' ? 'Sorteo · premios de juegos' : 'Rifa · items'" [crumbs]="crumbs()"
-          [badge]="tab() !== 'items' || !c ? '' : c.visible ? 'Publicada' : 'Oculta'" [badgeTone]="c?.visible ? 'warning' : 'neutral'" [subtitle]="tab() === 'premios' ? '' : subtitulo()">
-          @if (tab() === 'items') {
+        <bo-page-header [title]="tab() === 'participantes' ? 'Sorteo · participantes' : tab() === 'sortear' ? 'Sorteo · sortear' : tab() === 'resultados' ? 'Sorteo · resultados' : tab() === 'ganadores' ? 'Rifa · ganadores' : tab() === 'historial' ? 'Rifa · historial' : tab() === 'config' ? 'Rifa · configuración' : 'Rifa · items'" [crumbs]="crumbs()"
+          [badge]="tab() !== 'items' || !c ? '' : c.visible ? 'Publicada' : 'Oculta'" [badgeTone]="c?.visible ? 'warning' : 'neutral'" [subtitle]="subtitulo()">
+          @if (tab() === 'items' || tab() === 'config') {
             <ng-container actions>
               <a grButton variant="secondary" [href]="'/' + (comps.current()?.slug ?? '') + '/sorteo'" target="_blank" rel="noopener">Ver en la web</a>
               @if (puede()) { <button grButton variant="primary" (click)="nuevo()">Nuevo item</button> }
@@ -107,10 +107,12 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
       @if (tab() === 'participantes' && !editando()) { <bo-sorteo-participantes [cid]="cid()" [sorteoId]="sorteoId()" [puede]="puede()" /> }
       @else if (tab() === 'sortear' && !editando()) { <bo-sorteo-sortear [cid]="cid()" [sorteoId]="sorteoId()" [itemId]="premioActual()" (irParticipantes)="ir('participantes')" /> }
       @else if (tab() === 'resultados' && !editando()) { <bo-sorteo-resultados [cid]="cid()" [puede]="puede()" /> }
-      @else if (tab() === 'premios' && !editando()) { <bo-premios [embebido]="true" /> }
       @else if (its === null) { <gr-empty icon="wifi-off" title="No hemos podido cargar la rifa"><button grButton (click)="cargar()">Reintentar</button></gr-empty> }
       @else if (its === undefined || !c) { <gr-skeleton class="h-96 rounded-lg" /> }
       @else if (editando()) { <ng-container *ngTemplateOutlet="editor" /> }
+      @else if (tab() === 'config' && query().has('itemId') && query().get('itemId') !== 'nuevo' && !item(query().get('itemId')!)) {
+        <gr-empty icon="gift" title="No se ha encontrado el ítem"><button grButton (click)="cerrarEditor()">Volver a los ítems</button></gr-empty>
+      }
       @else if (tab() === 'ganadores') { <ng-container *ngTemplateOutlet="ganadores" /> }
       @else if (tab() === 'historial') { <ng-container *ngTemplateOutlet="historialT" /> }
       @else { <ng-container *ngTemplateOutlet="lista" /> }
@@ -344,6 +346,7 @@ export class SorteoPage {
   private readonly toasts = inject(GrToasts);
   private readonly confirm = inject(Confirm);
   private readonly route = inject(ActivatedRoute);
+  protected readonly query = toSignal(this.route.queryParamMap, { initialValue: this.route.snapshot.queryParamMap });
   private readonly router = inject(Router);
   protected readonly comps = inject(Competitions);
   private readonly cid = computed(() => this.comps.current()?.id ?? '');
@@ -353,7 +356,7 @@ export class SorteoPage {
   protected readonly fechaHora = fechaHora;
   protected readonly fechaLarga = fechaSorteo;
   protected readonly aLocal = aLocal;
-  private readonly todosLosTabs: { v: Tab; l: string }[] = [{ v: 'participantes', l: 'Participantes' }, { v: 'sortear', l: 'Sortear' }, { v: 'items', l: 'Items' }, { v: 'config', l: 'Configuración' }, { v: 'ganadores', l: 'Ganadores' }, { v: 'historial', l: 'Historial' }, { v: 'premios', l: 'Premios de juegos' }, { v: 'resultados', l: 'Resultados' }];
+  private readonly todosLosTabs: { v: Tab; l: string }[] = [{ v: 'participantes', l: 'Participantes' }, { v: 'sortear', l: 'Sortear' }, { v: 'items', l: 'Items' }, { v: 'config', l: 'Configuración' }, { v: 'ganadores', l: 'Ganadores' }, { v: 'historial', l: 'Historial' }, { v: 'resultados', l: 'Resultados' }];
   protected readonly tabs = computed(() => (this.soloSorteo() ? this.todosLosTabs.filter((t) => t.v === 'participantes' || t.v === 'sortear' || t.v === 'ganadores') : this.todosLosTabs));
   protected readonly sorteos = signal<SorteoItem[] | null | undefined>(undefined);
   protected readonly sorteoId = signal('');
@@ -369,7 +372,7 @@ export class SorteoPage {
   }
   protected readonly items = signal<RifaItem[] | null | undefined>(undefined);
   protected readonly cfg = signal<RifaConfig | null>(null);
-  protected readonly tab = signal<Tab>(this.tabInicial());
+  protected readonly tab = computed<Tab>(() => this.tabActual());
   /** Item being edited (`{ id: '' }` = new). */
   protected readonly editando = signal<{ id: string } | null>(null);
   protected readonly guardando = signal(false);
@@ -439,8 +442,8 @@ export class SorteoPage {
     }
   }
 
-  private tabInicial(): Tab {
-    const raw = this.route.snapshot.queryParamMap.get('tab');
+  private tabActual(): Tab {
+    const raw = this.query().get('tab');
     if (this.soloSorteo()) return raw === 'sortear' || raw === 'ganadores' ? raw : 'participantes';
     return this.todosLosTabs.some((x) => x.v === raw) ? (raw as Tab) : 'participantes';
   }
@@ -456,14 +459,32 @@ export class SorteoPage {
       const soloSorteo = this.soloSorteo();
       untracked(() => {
         void this.cargarSorteos();
-        if (soloSorteo) { // el rol Sorteo gestiona participantes, sortear y la pestaña Ganadores (items + asignación)
-          void this.cargar(false);
-          if (this.tab() === 'ganadores') void this.cargarGanadoresSorteos();
-          return;
+        void this.cargar(!soloSorteo);
+        if (!soloSorteo) void this.cargarBloqueo();
+      });
+    });
+    effect(() => {
+      const cid = this.cid();
+      const tab = this.tab();
+      if (!cid) return;
+      untracked(() => {
+        this.gItem.set(null);
+        this.gAsig.set(null);
+        this.ganadorAcciones.set(null);
+        this.errFecha.set(null);
+        if (tab === 'ganadores') { void this.cargarGanadoresSorteos(); this.prepararLiga(); }
+        if (tab === 'historial') void this.cargarHistorial();
+      });
+    });
+    effect(() => {
+      const id = this.tab() === 'config' ? this.query().get('itemId') : null;
+      const it = id && id !== 'nuevo' ? this.item(id) : undefined;
+      untracked(() => {
+        if (!id || (id !== 'nuevo' && !it)) {
+          this.editando.set(null);
+        } else if (this.editando()?.id !== (it?.id ?? '')) {
+          this.abrirEditor(it);
         }
-        void this.cargar();
-        void this.cargarBloqueo();
-        if (this.tab() === 'historial') void this.cargarHistorial();
       });
     });
     const sub = inject(Realtime).events.subscribe((e) => {
@@ -614,15 +635,7 @@ export class SorteoPage {
   }
   protected ir(t: Tab): void {
     if (this.soloSorteo() && t !== 'participantes' && t !== 'sortear' && t !== 'ganadores') t = 'participantes';
-    this.editando.set(null);
-    this.gItem.set(null);
-    this.gAsig.set(null);
-    this.errFecha.set(null);
-    if (t === 'config') return this.editarPrimero();
-    this.tab.set(t);
-    if (t === 'ganadores') { void this.cargarGanadoresSorteos(); this.prepararLiga(); }
-    if (t === 'historial') void this.cargarHistorial();
-    void this.router.navigate([], { queryParams: { tab: t === 'items' ? null : t }, replaceUrl: true });
+    void this.router.navigate([], { relativeTo: this.route, queryParamsHandling: 'merge', queryParams: { tab: t, itemId: null } });
   }
   private async cargarHistorial(): Promise<void> {
     this.historial.set(undefined);
@@ -645,11 +658,6 @@ export class SorteoPage {
     const id = its[i].id;
     void this.mover({ previousIndex: i, currentIndex: i + d } as CdkDragDrop<unknown>).then(() => document.querySelector<HTMLElement>(`[data-mover="${id}"]`)?.focus());
   }
-  private editarPrimero(): void {
-    const f = this.items()?.[0];
-    if (f) this.editar(f);
-    else this.nuevo();
-  }
   protected posicion(id: string): number { return this.items()?.findIndex((x) => x.id === id) ?? -1; }
   protected cents(v: unknown): number { return Math.max(0, Math.round(Number(v || 0) * 100)); }
   protected archivo(url: string): string { return decodeURIComponent(url.split('/').pop() ?? url); }
@@ -664,21 +672,28 @@ export class SorteoPage {
     if (!it.visible) return 'Oculto · no se sortea';
     return it.ganador ? `Boleto nº ${it.ganador.boleto}` + (it.ganador.nombre ? ` · ${it.ganador.nombre}` : '') : 'Sin ganador';
   }
-  protected nuevo(): void {
+  protected nuevo(): void { this.editarItem('nuevo'); }
+  protected editar(it: RifaItem): void { this.editarItem(it.id); }
+
+  private editarItem(id: string): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParamsHandling: 'merge', queryParams: { tab: 'config', itemId: id } });
+  }
+
+  private abrirEditor(it?: RifaItem): void {
     this.form = vacio();
+    if (it) {
+      const { nombre, descripcion, imagenUrl, valorEstimadoCents, donante, unidades, visible } = it;
+      this.form = { nombre, descripcion, imagenUrl, valorEstimadoCents, donante, unidades, visible };
+    }
     this.subido.set('');
     this.errNombre.set(null);
-    this.editando.set({ id: '' });
+    this.editando.set({ id: it?.id ?? '' });
   }
-  protected editar(it: RifaItem): void {
-    const { nombre, descripcion, imagenUrl, valorEstimadoCents, donante, unidades, visible } = it;
-    this.form = { nombre, descripcion, imagenUrl, valorEstimadoCents, donante, unidades, visible };
-    this.subido.set('');
-    this.errNombre.set(null);
-    this.editando.set({ id: it.id });
+
+  protected cerrarEditor(): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParamsHandling: 'merge', queryParams: { itemId: null }, replaceUrl: true });
   }
-  protected cerrarEditor(): void { this.editando.set(null); }
-  private item(id: string): RifaItem | undefined { return this.items()?.find((x) => x.id === id); }
+  protected item(id: string): RifaItem | undefined { return this.items()?.find((x) => x.id === id); }
 
   /** Runs a change that returns the new list; keeps the screen state on error. */
   private async cambio(fn: () => Promise<RifaItem[]>, ok?: string): Promise<boolean> {
@@ -702,13 +717,13 @@ export class SorteoPage {
     const e = this.editando();
     const it = e?.id ? this.item(e.id) : undefined;
     const ok = await this.cambio(() => (it ? this.api.editar(this.cid(), it, f) : this.api.crear(this.cid(), f)), 'Item guardado');
-    if (ok) this.editando.set(null);
+    if (ok) this.cerrarEditor();
   }
   protected async borrar(): Promise<void> {
     const it = this.item(this.editando()?.id ?? '');
     if (!it) return;
     const ok = await this.confirm.ask({ title: '¿Eliminar el item?', text: `«${it.nombre}» desaparece de la rifa y de /sorteo. Si solo quieres esconderlo, desactiva «Visible en la web».`, confirm: 'Eliminar' });
-    if (ok && (await this.cambio(() => this.api.borrar(this.cid(), it), 'Item eliminado'))) this.editando.set(null);
+    if (ok && (await this.cambio(() => this.api.borrar(this.cid(), it), 'Item eliminado'))) this.cerrarEditor();
   }
   protected async visibilidad(it: RifaItem, visible: boolean): Promise<void> {
     const { nombre, descripcion, imagenUrl, valorEstimadoCents, donante, unidades } = it;
