@@ -83,6 +83,14 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
       @if (!editando()) {
         <bo-sorteo-selector [items]="sorteos() ?? []" [current]="sorteoId()" [puedeCrear]="puede()" (pick)="elegirSorteo($event)" (nuevo)="crearSorteo($event)" />
       }
+      @if (tab() === 'sortear' && sorteoId()) {
+        <gr-field label="Premio que se sortea" for="premio-sorteo">
+          <select grInput id="premio-sorteo" [ngModel]="premioActual()" (ngModelChange)="elegirPremio($event)">
+            <option value="">Asignación automática del sorteo</option>
+            @for (it of premiosLigados(); track it.id) { <option [value]="it.id">{{ it.nombre }}</option> }
+          </select>
+        </gr-field>
+      }
       <bo-tabs-movil label="Sorteo">
       <nav class="flex gap-1 overflow-x-auto border-b border-line-subtle [scrollbar-width:none]" aria-label="Sorteo">
         @for (t of tabs(); track t.v) {
@@ -97,7 +105,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
       </bo-tabs-movil>
 
       @if (tab() === 'participantes' && !editando()) { <bo-sorteo-participantes [cid]="cid()" [sorteoId]="sorteoId()" [puede]="puede()" /> }
-      @else if (tab() === 'sortear' && !editando()) { <bo-sorteo-sortear [cid]="cid()" [sorteoId]="sorteoId()" (irParticipantes)="ir('participantes')" /> }
+      @else if (tab() === 'sortear' && !editando()) { <bo-sorteo-sortear [cid]="cid()" [sorteoId]="sorteoId()" [itemId]="premioActual()" (irParticipantes)="ir('participantes')" /> }
       @else if (tab() === 'resultados' && !editando()) { <bo-sorteo-resultados [cid]="cid()" [puede]="puede()" /> }
       @else if (tab() === 'premios' && !editando()) { <bo-premios [embebido]="true" /> }
       @else if (its === null) { <gr-empty icon="wifi-off" title="No hemos podido cargar la rifa"><button grButton (click)="cargar()">Reintentar</button></gr-empty> }
@@ -224,13 +232,13 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
           @else {
             <ul class="mt-4 flex flex-col divide-y divide-line-subtle">
               @for (w of gs; track w.id) {
-                @let premios = premiosDe(w.participanteNombre);
+                @let premios = w.premios ?? [];
                 <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
                   <div class="min-w-0">
                     <p class="text-label-m">Boleto nº {{ w.participanteNombre }} <span class="text-text-tertiary">· {{ w.sorteoNombre }}</span></p>
                     <p class="text-body-xs text-text-tertiary">{{ fechaHora(w.createdAt) }} @if (!premios.length) { · Sin premios asignados }</p>
                     @for (it of premios; track it.id) {
-                      <p class="text-body-xs text-success">{{ it.nombre }} @if (it.ganador?.nota) { <span class="text-text-tertiary">· {{ it.ganador.nota }}</span> }</p>
+                      <p class="text-body-xs text-success">{{ it.nombre }} @if (it.nota) { <span class="text-text-tertiary">· {{ it.nota }}</span> }</p>
                     }
                   </div>
                   @if (puede()) {
@@ -267,7 +275,6 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
                       @for (it of its; track it.id) {
                         <li class="flex items-center justify-between gap-3 rounded-md border border-line-subtle px-3 py-2">
                           <label class="flex min-w-0 items-center gap-2 text-label-s"><input type="checkbox" [checked]="ligadosDe(so.id).includes(it.id)" (change)="alternarLigado(so.id, it.id, $event.target.checked)" [disabled]="!puede()" />{{ it.nombre }}</label>
-                          @if (it.ganador) { <span class="rounded-pill bg-warning/14 px-2 py-0.5 text-[11px] text-warning">boleto nº {{ it.ganador.boleto }}</span> }
                         </li>
                       }
                     </ul>
@@ -285,11 +292,10 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
               <fieldset class="flex flex-col gap-2" [disabled]="guardando() || !puede()">
                 <legend class="mb-2 text-label-m">Premios de la rifa</legend>
                 @for (it of items() ?? []; track it.id) {
-                  @let ocupado = it.ganador && it.ganador.boleto !== g.boleto;
                   <label class="flex min-h-11 items-center gap-3 rounded-sm border border-line-subtle px-3 py-2 text-label-s">
-                    <input type="checkbox" [checked]="g.itemIds.includes(it.id)" [disabled]="!!ocupado"
+                    <input type="checkbox" [checked]="g.itemIds.includes(it.id)"
                       (change)="alternarPremio(g, it.id, $event.target.checked)" />
-                    <span>{{ it.nombre }} @if (ocupado) { <span class="text-text-tertiary">· Boleto nº {{ it.ganador?.boleto }}</span> }</span>
+                    <span>{{ it.nombre }}</span>
                   </label>
                 } @empty { <p class="text-body-s text-text-tertiary">Aún no hay premios en la rifa.</p> }
               </fieldset>
@@ -351,6 +357,16 @@ export class SorteoPage {
   protected readonly tabs = computed(() => (this.soloSorteo() ? this.todosLosTabs.filter((t) => t.v === 'participantes' || t.v === 'sortear' || t.v === 'ganadores') : this.todosLosTabs));
   protected readonly sorteos = signal<SorteoItem[] | null | undefined>(undefined);
   protected readonly sorteoId = signal('');
+  protected readonly premiosLigados = computed(() => this.sorteos()?.find((s) => s.id === this.sorteoId())?.items ?? []);
+  private readonly seleccionPremio = signal({ sid: '', id: '' });
+  protected readonly premioActual = computed(() => {
+    const { sid, id } = this.seleccionPremio();
+    return sid === this.sorteoId() && this.premiosLigados().some((it) => it.id === id) ? id : '';
+  });
+
+  protected elegirPremio(id: string): void {
+    this.seleccionPremio.set({ sid: this.sorteoId(), id });
+  }
   protected readonly items = signal<RifaItem[] | null | undefined>(undefined);
   protected readonly cfg = signal<RifaConfig | null>(null);
   protected readonly tab = signal<Tab>(this.tabInicial());
@@ -504,12 +520,8 @@ export class SorteoPage {
   /** Ganadores de TODOS los sorteos (la pestaña Ganadores los lista con su ítem y el menú de asignación). */
   protected readonly ganadoresLista = signal<ResultadoSorteo[] | null | undefined>(undefined);
   protected readonly ganadorAcciones = signal<ResultadoSorteo | null>(null);
-  protected readonly gAsig = signal<{ boleto: string; itemIds: string[]; iniciales: string[]; contacto: string; contactoInicial: string } | null>(null);
+  protected readonly gAsig = signal<{ itemIds: string[]; contacto: string; contactoInicial: string } | null>(null);
   protected readonly ligadosPorSorteo = signal<Record<string, string[]>>({});
-
-  protected premiosDe(boleto: string): RifaItem[] {
-    return (this.items() ?? []).filter((it) => it.ganador?.boleto === boleto);
-  }
 
   protected async cargarGanadoresSorteos(): Promise<void> {
     this.ganadoresLista.set(undefined);
@@ -561,10 +573,9 @@ export class SorteoPage {
   }
 
   protected abrirAsignar(w: ResultadoSorteo): void {
-    const premios = this.premiosDe(w.participanteNombre);
-    const contacto = premios.find((it) => it.ganador?.nota)?.ganador?.nota ?? '';
-    const iniciales = premios.map((it) => it.id);
-    this.gAsig.set({ boleto: w.participanteNombre, itemIds: iniciales, iniciales, contacto, contactoInicial: contacto });
+    const premios = w.premios ?? [];
+    const contacto = premios.find((it) => it.nota)?.nota ?? '';
+    this.gAsig.set({ itemIds: premios.map((it) => it.id), contacto, contactoInicial: contacto });
   }
 
   protected cerrarAcciones(): void {
@@ -580,29 +591,14 @@ export class SorteoPage {
 
   protected async guardarAsignar(): Promise<void> {
     const g = this.gAsig();
-    if (!g || this.guardando() || !this.puede()) return;
+    const w = this.ganadorAcciones();
+    if (!g || !w || this.guardando() || !this.puede()) return;
     const cid = this.cid();
-    const seleccion = new Set(g.itemIds);
     const nota = g.contacto.trim();
     const ok = await this.cambio(async () => {
-      let items = await this.api.items(cid);
-      if (items.some((it) => seleccion.has(it.id) && it.ganador && it.ganador.boleto !== g.boleto)) {
-        throw new Error('Un premio seleccionado ya tiene otro ganador. Revisa la selección.');
-      }
-      const cambios = items.filter((it) => {
-        if (it.ganador?.boleto !== g.boleto) return seleccion.has(it.id);
-        if (!seleccion.has(it.id)) return g.iniciales.includes(it.id);
-        return nota !== g.contactoInicial && nota !== (it.ganador.nota ?? '');
-      });
-      for (const { id } of cambios) {
-        const it = items.find((x) => x.id === id);
-        if (!it || (it.ganador && it.ganador.boleto !== g.boleto)) throw new Error('La asignación del premio ha cambiado.');
-        items = await this.api.ganador(cid, id, seleccion.has(id)
-          ? { boleto: g.boleto, nombre: it.ganador?.nombre, nota }
-          : { boleto: '' });
-        this.items.set(items);
-      }
-      return items;
+      await this.sorteoApi.guardarPremios(cid, w.sorteoId, w.id, g.itemIds, nota === g.contactoInicial ? undefined : nota);
+      await this.cargarGanadoresSorteos();
+      return this.items() ?? [];
     }, 'Premios guardados');
     if (ok) this.cerrarAcciones();
   }

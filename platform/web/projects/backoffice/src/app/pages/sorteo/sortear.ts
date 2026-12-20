@@ -175,6 +175,7 @@ function recortarTexto(ctx: CanvasRenderingContext2D, texto: string, maxWidth: n
 export class SorteoSortear {
   readonly cid = input.required<string>();
   readonly sorteoId = input.required<string>();
+  readonly itemId = input('');
   readonly irParticipantes = output<void>();
 
   private readonly api = inject(SorteoApi);
@@ -342,7 +343,7 @@ export class SorteoSortear {
     this.sorteoEnCurso.set(true);
     let res: ResultadoSorteo;
     try {
-      res = await this.api.realizarSorteo(cid, sid);
+      res = await this.api.realizarSorteo(cid, sid, this.itemId());
     } catch (e) {
       if (this.destruido || cid !== this.cid() || sid !== this.sorteoId()) return;
       this.sorteoEnCurso.set(false);
