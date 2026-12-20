@@ -26,6 +26,7 @@ import (
 	"github.com/jaivial/grweb/platform/pkg/app"
 	"github.com/jaivial/grweb/platform/pkg/auth"
 	"github.com/jaivial/grweb/platform/pkg/bodylimit"
+	"github.com/jaivial/grweb/platform/pkg/compref"
 	"github.com/jaivial/grweb/platform/pkg/config"
 	"github.com/jaivial/grweb/platform/pkg/db"
 	"github.com/jaivial/grweb/platform/pkg/events"
@@ -47,6 +48,8 @@ type Svc struct {
 	live     *svcclient.Client
 	schedule *svcclient.Client
 	ai       *svcclient.Client
+	comps    *compref.Resolver
+	resMu    resultadosCache
 	idMu     sync.Mutex
 	ids      map[uuid.UUID]idCache
 }
@@ -73,11 +76,13 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	s.schedule = svcclient.New(config.Str("UPSTREAM_SCHEDULE", "http://schedule:8080"), "openlifter", "schedule", a.Cfg.InternalToken)
 	s.ai = svcclient.New(config.Str("UPSTREAM_AI", "http://ai:8080"), "openlifter", "ai", a.Cfg.InternalToken)
 	s.ai.HTTP = &http.Client{Timeout: 35 * time.Second}
+	s.comps = compref.New(svcclient.New(config.Str("UPSTREAM_COMPETITION", "http://competition:8080"), "openlifter", "competition", a.Cfg.InternalToken), a.Log)
 	s.register()
 	s.registerPadron()
 	s.registerPreparadas()
 	s.registerHorario()
 	s.registerCRUD()
+	s.registerResultados()
 	a.Go(s.trabajadorOficiales)
 	return nil
 }
@@ -1061,6 +1066,11 @@ func (s *Svc) sincronizar(ctx context.Context, cid uuid.UUID, por string, b Cuer
 			// the other browsers of this desk (same account on several PCs) fetch what changed: GET …/openlifter/cambios
 			if err := events.Enqueue(ctx, tx, events.New(ctx, "openlifter.mesa", map[string]any{"mesa": b.Mesa, "rev": b.Rev, "dispositivo": b.Dispositivo},
 				events.Competition(cid.String()), events.ForPermission("directo.operar"), events.Subject("openlifter"))); err != nil {
+				return err
+			}
+			// the public results page (/resultados-aep) refetches: no data in the event, only that something changed
+			if err := events.Enqueue(ctx, tx, events.New(ctx, "openlifter.resultados", map[string]any{},
+				events.Competition(cid.String()), events.Audience(events.Public), events.Subject("openlifter"))); err != nil {
 				return err
 			}
 		}

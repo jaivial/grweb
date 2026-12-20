@@ -52,6 +52,7 @@ var routeTable = func() []route {
 		{p + `(web|faq|patrocinadores|legal|blog|galeria|voluntarios|seo|paginas|clubs|mapas|hoteles-restaurantes|gimnasios)(/|$)`, "cms"},
 		{`^/api/(sitemap|ayuda|medios)(/|$)`, "cms"},
 		{c + `openlifter(/|$)`, "openlifter"},
+		{p + `openlifter/resultados$`, "openlifter"},
 		{c + `(directo|resultados)(/|$)`, "live"},
 		{p + `(directo|resultados|pantalla)(/|$)`, "live"},
 		// .../inscripcion (AEP link and state) belongs to competition; the own registration lives under inscripcion/config.

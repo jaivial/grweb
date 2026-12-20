@@ -188,6 +188,8 @@ spec:
         - podSelector: { matchLabels: { grcup.dev/servicio: juegos } }
         - podSelector: { matchLabels: { grcup.dev/servicio: live } }
         - podSelector: { matchLabels: { grcup.dev/servicio: messaging } }
+        # public results page (/resultados/aep): openlifter resolves the competition slug
+        - podSelector: { matchLabels: { grcup.dev/servicio: openlifter } }
         - podSelector: { matchLabels: { grcup.dev/servicio: patrocinio } }
         - podSelector: { matchLabels: { grcup.dev/servicio: raffle } }
         - podSelector: { matchLabels: { grcup.dev/servicio: realtime } }

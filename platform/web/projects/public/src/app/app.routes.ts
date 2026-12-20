@@ -62,6 +62,7 @@ const paginas: Routes = [
     ],
   },
   { path: 'resultados', loadComponent: () => import('./pages/directo').then((m) => m.ResultadosIndexPage) },
+  { path: 'resultados/aep', loadComponent: () => import('./pages/resultados-aep').then((m) => m.ResultadosAepPage) },
   { path: 'resultados/:anio', loadComponent: () => import('./pages/directo').then((m) => m.ResultadosEdicionPage) },
   { path: 'ediciones/:anio', loadComponent: () => import('./pages/directo').then((m) => m.EdicionPage) },
   { path: 'pantalla/:slug', loadComponent: () => import('./pages/directo').then((m) => m.PantallaPublicaPage) },
