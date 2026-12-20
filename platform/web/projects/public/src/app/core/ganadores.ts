@@ -70,6 +70,7 @@ const T = {
     txt: "Los ganadores de cada sorteo, anunciados aquí en directo.",
     ganadores: (n: number) => `${n} ${n === 1 ? "ganador" : "ganadores"}`,
     premio: "Premio",
+    boleto: "Boleto ganador",
   },
   en: {
     eyebrow: "On-site raffle",
@@ -77,6 +78,7 @@ const T = {
     txt: "The winners of every draw, announced here live.",
     ganadores: (n: number) => `${n} ${n === 1 ? "winner" : "winners"}`,
     premio: "Prize",
+    boleto: "Winning ticket",
   },
 };
 
@@ -102,31 +104,27 @@ const T = {
                 <p class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-ui-h5"><span class="min-w-0 break-words">{{ s.nombre }}</span><span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ t().ganadores(s.ganadores.length) }}</span></p>
                 <ul class="flex flex-col gap-2">
                   @for (w of s.ganadores; track $index) {
-                    @if (w.premio; as p) {
-                      <!-- ganador con premio: imagen, título y descripción del ítem de la rifa -->
-                      <li class="flex min-w-0 flex-col gap-3 rounded-md border border-white/8 bg-white/5 p-3 lg:flex-row lg:gap-4">
-                        @if (p.imagenUrl) {
-                          <img [src]="p.imagenUrl" [alt]="p.nombre" loading="lazy" class="aspect-video w-full shrink-0 rounded-sm border border-white/8 bg-bg-card object-contain lg:aspect-square lg:size-28" />
-                        } @else {
-                          <span class="grain-acento flex min-h-20 w-full shrink-0 items-center justify-center rounded-sm bg-[linear-gradient(135deg,#4c111b,#280d12_55%,#170c0e)] text-accent-text lg:size-28" aria-hidden="true"><gr-icon name="gift" [size]="32" /></span>
-                        }
-                        <div class="flex min-w-0 flex-1 flex-col gap-1">
-                          <p class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                            <span class="flex min-w-0 items-center gap-1.5 text-label-m"><gr-icon name="trophy" [size]="14" class="shrink-0 text-accent-text" /><span class="min-w-0 break-words">{{ w.nombre }}</span></span>
-                            <span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ hora(w.en) }}</span>
-                          </p>
-                          <p class="font-mono text-mono-xs uppercase text-accent-text">{{ t().premio }}</p>
-                          <p class="break-words text-body-m font-semibold text-text-primary">{{ p.nombre }}</p>
-                          @if (p.descripcion) { <p class="break-words text-body-s text-text-tertiary">{{ p.descripcion }}</p> }
+                    <li class="flex min-w-0 flex-col gap-3 rounded-md border border-white/8 bg-white/5 p-3">
+                      <div class="flex flex-col items-center gap-1 px-2 py-3 text-center">
+                        <span class="text-label-s text-text-secondary">{{ t().boleto }}</span>
+                        <strong class="max-w-full break-words font-mono text-4xl leading-none font-bold tabular-nums text-accent-text sm:text-5xl">{{ w.nombre }}</strong>
+                        <time [attr.datetime]="w.en" class="text-mono-xs text-text-tertiary">{{ hora(w.en) }}</time>
+                      </div>
+                      @if (w.premio; as p) {
+                        <div class="flex min-w-0 flex-col gap-3 border-t border-line-subtle pt-3 lg:flex-row lg:gap-4">
+                          @if (p.imagenUrl) {
+                            <img [src]="p.imagenUrl" [alt]="p.nombre" loading="lazy" class="aspect-video w-full shrink-0 rounded-sm border border-white/8 bg-bg-card object-contain lg:aspect-square lg:size-28" />
+                          } @else {
+                            <span class="grain-acento flex min-h-20 w-full shrink-0 items-center justify-center rounded-sm bg-[linear-gradient(135deg,#4c111b,#280d12_55%,#170c0e)] text-accent-text lg:size-28" aria-hidden="true"><gr-icon name="gift" [size]="32" /></span>
+                          }
+                          <div class="flex min-w-0 flex-1 flex-col gap-1">
+                            <p class="font-mono text-mono-xs uppercase text-accent-text">{{ t().premio }}</p>
+                            <p class="break-words text-body-m font-semibold text-text-primary">{{ p.nombre }}</p>
+                            @if (p.descripcion) { <p class="break-words text-body-s text-text-tertiary">{{ p.descripcion }}</p> }
+                          </div>
                         </div>
-                      </li>
-                    } @else {
-                      <li class="flex min-w-0 items-center gap-3 rounded-sm bg-white/5 px-3 py-2">
-                        <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent/12 text-accent-text"><gr-icon name="trophy" [size]="16" /></span>
-                        <span class="min-w-0 flex-1 break-words text-label-m">{{ w.nombre }}</span>
-                        <span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ hora(w.en) }}</span>
-                      </li>
-                    }
+                      }
+                    </li>
                   }
                 </ul>
               </div>
