@@ -732,9 +732,10 @@ func (s *Svc) registerSorteo() {
 
 	type historialIn struct {
 		CID      uuid.UUID `path:"cid"`
-		SorteoID uuid.UUID `query:"sorteoId" doc:"Sorteo del que se muestra el historial (vacío: el primero de la competición)"`
+		SorteoID uuid.UUID `query:"sorteoId" doc:"Sorteo del que se muestra el historial (vacío: todos los sorteos)"`
+		Completo bool      `query:"completo" doc:"Incluye todos los resultados en la vista de ganadores"`
 	}
-	huma.Register(api, huma.Operation{OperationID: "sorteo-historial", Method: http.MethodGet, Path: base + "/historial", Summary: "Últimos sorteos realizados (100 como máximo; sin sorteoId: todos los sorteos)", Tags: tagSorteo, Security: bearer, Middlewares: adminMw},
+	huma.Register(api, huma.Operation{OperationID: "sorteo-historial", Method: http.MethodGet, Path: base + "/historial", Summary: "Sorteos realizados (últimos 100 por defecto; sin sorteoId: todos los sorteos)", Tags: tagSorteo, Security: bearer, Middlewares: adminMw},
 		func(ctx context.Context, in *historialIn) (*historialOut, error) {
 			if err := permitirSorteo(ctx, in.CID, "sorteo.gestionar", "sorteo.sortear"); err != nil {
 				return nil, err
@@ -747,7 +748,7 @@ func (s *Svc) registerSorteo() {
 					FROM sorteo_resultado_premios rp JOIN rifa_items i ON i.id = rp.item_id WHERE rp.resultado_id = r.id), '[]'::jsonb)
 				FROM sorteo_resultados r LEFT JOIN sorteos so ON so.id = r.sorteo_id
 				WHERE r.competition_id = $1 AND ($2 = '00000000-0000-0000-0000-000000000000'::uuid OR r.sorteo_id = $2)
-				ORDER BY r.created_at DESC, r.id DESC LIMIT 100`, in.CID, in.SorteoID)
+				ORDER BY r.created_at DESC, r.id DESC LIMIT (CASE WHEN $3::boolean THEN NULL ELSE 100 END)`, in.CID, in.SorteoID, in.Completo)
 			if err != nil {
 				return nil, err
 			}
