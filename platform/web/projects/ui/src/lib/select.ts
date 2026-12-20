@@ -125,6 +125,8 @@ const sinAcentos = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g,
 export class GrSelect implements ControlValueAccessor, AfterContentChecked {
   protected readonly t = grDict({ es: { cerrar: 'Cerrar', vacio: 'Sin opciones', elige: 'Elige una opción' }, en: { cerrar: 'Close', vacio: 'No options', elige: 'Choose an option' } });
   readonly tipo = input<'campo' | 'filtro'>('campo');
+  /** Below this width the options open in a bottom sheet. */
+  readonly hojaHasta = input(768);
   readonly tam = input<'m' | 'l'>('m');
   /** Filtro: label before the value («Categoría: −83 kg») and title of the mobile sheet. */
   readonly etiqueta = input('');
@@ -229,7 +231,7 @@ export class GrSelect implements ControlValueAccessor, AfterContentChecked {
     if (this.bloqueado() || !this.browser) return;
     if (abiertoAhora && abiertoAhora !== this) abiertoAhora.cerrar(false);
     abiertoAhora = this;
-    this.hoja.set(window.matchMedia('(max-width: 767px)').matches);
+    this.hoja.set(!window.matchMedia(`(min-width: ${this.hojaHasta()}px)`).matches);
     this.activo.set(activo >= 0 ? activo : this.mover(-1, 1));
     this.pos.set({ top: 0, left: 0, ancho: 0, listo: false });
     this.abierto.set(true);
