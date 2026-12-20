@@ -49,7 +49,6 @@ type Svc struct {
 	schedule *svcclient.Client
 	ai       *svcclient.Client
 	comps    *compref.Resolver
-	resMu    resultadosCache
 	idMu     sync.Mutex
 	ids      map[uuid.UUID]idCache
 }

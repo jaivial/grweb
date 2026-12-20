@@ -12,11 +12,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/jaivial/grweb/platform/pkg/ipfgl"
 )
@@ -286,24 +286,15 @@ func calcularResultados(meets map[string]map[string]any, filas map[string][]*fil
 	return out
 }
 
-// resultadosCache keeps the last computation of each competition for a few seconds (every viewer of the page asks
-// again on each desk change).
-type resultadosCache struct {
-	mu sync.Mutex
-	m  map[uuid.UUID]struct {
-		r  ResultadosOL
-		at time.Time
-	}
-}
-
+// resultados reads the committed attempts of all desks in a single snapshot. The sync transaction
+// persists attempts and the SSE notification together, so a client notified of a verdict can read it immediately.
 func (s *Svc) resultados(ctx context.Context, cid uuid.UUID) (ResultadosOL, error) {
-	s.resMu.mu.Lock()
-	if c, ok := s.resMu.m[cid]; ok && time.Since(c.at) < 2*time.Second {
-		s.resMu.mu.Unlock()
-		return c.r, nil
+	tx, err := s.a.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return ResultadosOL{}, err
 	}
-	s.resMu.mu.Unlock()
-	rows, err := s.a.DB.Query(ctx, `SELECT mesa, meet, niveles FROM meets WHERE competition_id = $1`, cid)
+	defer tx.Rollback(ctx) //nolint:errcheck
+	rows, err := tx.Query(ctx, `SELECT mesa, meet, niveles FROM meets WHERE competition_id = $1`, cid)
 	if err != nil {
 		return ResultadosOL{}, err
 	}
@@ -326,7 +317,7 @@ func (s *Svc) resultados(ctx context.Context, cid uuid.UUID) (ResultadosOL, erro
 	filas := map[string][]*fila{}
 	oficiales := map[string]map[int]grupoOficial{}
 	for mesa := range meets {
-		fs, err := cargar(ctx, s.a.DB, cid, mesa)
+		fs, err := cargar(ctx, tx, cid, mesa)
 		if err != nil {
 			return ResultadosOL{}, err
 		}
@@ -335,22 +326,13 @@ func (s *Svc) resultados(ctx context.Context, cid uuid.UUID) (ResultadosOL, erro
 		for _, f := range fs {
 			nombres[f.EntryID] = f.Datos.Name
 		}
-		oficiales[mesa] = s.gruposOficiales(ctx, cid, mesa, nivs[mesa], nombres)
+		oficiales[mesa] = gruposOficialesCon(ctx, tx, cid, mesa, nivs[mesa], nombres)
 	}
 	r := calcularResultados(meets, filas, oficiales)
 	r.Actualizado = time.Now().UTC()
-	s.resMu.mu.Lock()
-	if s.resMu.m == nil {
-		s.resMu.m = map[uuid.UUID]struct {
-			r  ResultadosOL
-			at time.Time
-		}{}
+	if err := tx.Commit(ctx); err != nil {
+		return ResultadosOL{}, err
 	}
-	s.resMu.m[cid] = struct {
-		r  ResultadosOL
-		at time.Time
-	}{r, time.Now()}
-	s.resMu.mu.Unlock()
 	return r, nil
 }
 

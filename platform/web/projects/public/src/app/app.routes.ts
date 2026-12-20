@@ -66,6 +66,7 @@ const paginas: Routes = [
   { path: 'resultados', loadComponent: () => import('./pages/resultados-aep').then((m) => m.ResultadosAepPage) },
   { path: 'resultados/aep', redirectTo: 'resultados', pathMatch: 'full' },
   { path: 'ediciones', loadComponent: () => import('./pages/directo').then((m) => m.ResultadosIndexPage) },
+  { path: 'resultados/2026', redirectTo: 'resultados', pathMatch: 'full' },
   { path: 'resultados/:anio', loadComponent: () => import('./pages/directo').then((m) => m.ResultadosEdicionPage) },
   { path: 'ediciones/:anio', loadComponent: () => import('./pages/directo').then((m) => m.EdicionPage) },
   { path: 'pantalla/:slug', loadComponent: () => import('./pages/directo').then((m) => m.PantallaPublicaPage) },

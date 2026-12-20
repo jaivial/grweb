@@ -219,11 +219,21 @@ export class ResultadosAepPage {
     let tm: ReturnType<typeof setTimeout> | undefined;
     const cerrar = esConReanudacion(() => {
       const es = new EventSource(`/api/competiciones/${COMPETITION_SLUG}/stream`);
-      // every desk change: one refetch per second at most
-      es.addEventListener('openlifter.resultados', () => { if (!tm) tm = setTimeout(() => { tm = undefined; void this.cargar(); }, 1000); });
+      const actualizar = () => {
+        if (tm) return;
+        tm = setTimeout(async () => {
+          // A request sent before the event may still be reading the previous snapshot.
+          await this.enVuelo;
+          if (!tm) return;
+          tm = undefined;
+          void this.cargar();
+        }, 250);
+      };
+      es.addEventListener('open', actualizar);
+      es.addEventListener('openlifter.resultados', actualizar);
       return es;
     });
-    inject(DestroyRef).onDestroy(() => { clearTimeout(tm); cerrar(); });
+    inject(DestroyRef).onDestroy(() => { clearTimeout(tm); tm = undefined; cerrar(); });
   }
 
   private cargar(): Promise<void> {
