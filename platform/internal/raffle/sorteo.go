@@ -54,16 +54,17 @@ type ParticipanteSorteo struct {
 
 // ResultadoSorteo is one draw: the winner name is frozen and survives participant deletions.
 type ResultadoSorteo struct {
-	ID                 uuid.UUID `json:"id"`
-	SorteoID           uuid.UUID `json:"sorteoId"`
-	SorteoNombre       string    `json:"sorteoNombre,omitempty"`
-	ItemID             uuid.UUID `json:"itemId,omitempty"`
-	ItemNombre         string    `json:"itemNombre,omitempty"`
-	ParticipanteID     uuid.UUID `json:"participanteId"`
-	ParticipanteNombre string    `json:"participanteNombre"`
-	Total              int       `json:"total"`
-	Actor              string    `json:"actor"`
-	CreatedAt          time.Time `json:"createdAt"`
+	ID                 uuid.UUID        `json:"id"`
+	SorteoID           uuid.UUID        `json:"sorteoId"`
+	SorteoNombre       string           `json:"sorteoNombre,omitempty"`
+	ItemID             uuid.UUID        `json:"itemId,omitempty"`
+	ItemNombre         string           `json:"itemNombre,omitempty"`
+	Premios            []PremioAsignado `json:"premios,omitempty"`
+	ParticipanteID     uuid.UUID        `json:"participanteId"`
+	ParticipanteNombre string           `json:"participanteNombre"`
+	Total              int              `json:"total"`
+	Actor              string           `json:"actor"`
+	CreatedAt          time.Time        `json:"createdAt"`
 }
 
 type listaParticipantes struct {
@@ -615,6 +616,7 @@ func (s *Svc) registerSorteo() {
 	type realizarIn struct {
 		CID      uuid.UUID `path:"cid"`
 		SorteoID uuid.UUID `query:"sorteoId" doc:"Sorteo que se realiza (vacío: el primero de la competición)"`
+		ItemID   uuid.UUID `query:"itemId" doc:"Premio seleccionado de este sorteo"`
 	}
 	type borrarIn struct {
 		CID      uuid.UUID `path:"cid"`
@@ -627,10 +629,6 @@ func (s *Svc) registerSorteo() {
 			}
 			if err := db.Tx(ctx, s.a.DB, func(tx pgx.Tx) error {
 				if _, err := s.sorteoDe(ctx, tx, in.CID, in.SorteoID); err != nil {
-					return err
-				}
-				if _, err := tx.Exec(ctx, `UPDATE rifa_items it SET ganador_boleto = NULL, ganador_nombre = NULL, ganador_at = NULL, version = version + 1, updated_at = now()
-					WHERE it.competition_id = $1 AND it.ganador_at IS NOT NULL AND it.id IN (SELECT item_id FROM sorteo_items WHERE sorteo_id = $2)`, in.CID, in.SorteoID); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `DELETE FROM sorteo_items WHERE sorteo_id = $1`, in.SorteoID); err != nil {
@@ -664,10 +662,14 @@ func (s *Svc) registerSorteo() {
 				if err != nil {
 					return err
 				}
+				// Serialize draws in the same workspace; simultaneous repeatable-read writers fail safely.
+				if _, err := tx.Exec(ctx, `UPDATE sorteos SET orden = orden WHERE id = $1`, sid); err != nil {
+					return err
+				}
 				var total int64
-				// Sin repetir ganador: quedan fuera los boletos que ya ganaron cualquier sorteo de la competición (el caso 0049).
+				// A ticket can win once per draw workspace.
 				if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sorteo_participantes p WHERE p.sorteo_id = $1 AND NOT EXISTS (
-					SELECT 1 FROM sorteo_resultados r WHERE r.competition_id = $2 AND r.participante_nombre = p.nombre)`, sid, in.CID).Scan(&total); err != nil {
+					SELECT 1 FROM sorteo_resultados r WHERE r.sorteo_id = p.sorteo_id AND r.participante_nombre = p.nombre)`, sid).Scan(&total); err != nil {
 					return err
 				}
 				if total == 0 {
@@ -680,9 +682,9 @@ func (s *Svc) registerSorteo() {
 				res = ResultadoSorteo{ID: newID(), SorteoID: sid, Total: int(total), Actor: actor(ctx)}
 				if err := tx.QueryRow(ctx, `SELECT id, nombre FROM sorteo_participantes WHERE id = (
 					SELECT p.id FROM sorteo_participantes p WHERE p.sorteo_id = $1 AND NOT EXISTS (
-						SELECT 1 FROM sorteo_resultados r WHERE r.competition_id = $2 AND r.participante_nombre = p.nombre)
-					ORDER BY p.created_at DESC, p.id DESC LIMIT 1 OFFSET $3
-				)`, sid, in.CID, n.Int64()).Scan(&res.ParticipanteID, &res.ParticipanteNombre); err != nil {
+						SELECT 1 FROM sorteo_resultados r WHERE r.sorteo_id = p.sorteo_id AND r.participante_nombre = p.nombre)
+					ORDER BY p.created_at DESC, p.id DESC LIMIT 1 OFFSET $2
+				)`, sid, n.Int64()).Scan(&res.ParticipanteID, &res.ParticipanteNombre); err != nil {
 					return err
 				}
 				if err := tx.QueryRow(ctx, `INSERT INTO sorteo_resultados (id, competition_id, sorteo_id, participante_id, participante_nombre, total, actor)
@@ -691,16 +693,24 @@ func (s *Svc) registerSorteo() {
 					return err
 				}
 				// The web (home + /sorteo) follows the winners in real time over the public stream.
-				// Asignación automática: el primer item ligado sin ganador pasa al boleto ganador (caso: cada workspace con su premio).
-				if err := tx.QueryRow(ctx, `UPDATE rifa_items it SET ganador_boleto = $1, ganador_nombre = $1, ganador_at = now(), version = version + 1, updated_at = now()
-					WHERE it.id = (SELECT si.item_id FROM sorteo_items si JOIN rifa_items it2 ON it2.id = si.item_id
-						WHERE si.sorteo_id = $2 AND it2.ganador_at IS NULL ORDER BY it2.orden, si.created_at LIMIT 1 FOR UPDATE OF it2 SKIP LOCKED)
-					AND it.ganador_at IS NULL RETURNING it.id, it.nombre`, res.ParticipanteNombre, sid).Scan(&res.ItemID, &res.ItemNombre); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				if in.ItemID != uuid.Nil {
+					res.ItemID = in.ItemID
+					if err := tx.QueryRow(ctx, `SELECT i.nombre FROM sorteo_items si JOIN rifa_items i ON i.id = si.item_id
+						WHERE si.sorteo_id = $1 AND si.competition_id = $2 AND i.id = $3 AND i.competition_id = $2`,
+						sid, in.CID, in.ItemID).Scan(&res.ItemNombre); err != nil {
+						if errors.Is(err, pgx.ErrNoRows) {
+							return problem.Unprocessable("PREMIO_NO_LIGADO", "Ese premio no está ligado al sorteo seleccionado.")
+						}
+						return err
+					}
+				} else if err := tx.QueryRow(ctx, `SELECT i.id, i.nombre FROM sorteo_items si JOIN rifa_items i ON i.id = si.item_id
+					WHERE si.sorteo_id = $1 AND NOT EXISTS (SELECT 1 FROM sorteo_resultado_premios rp
+						JOIN sorteo_resultados r ON r.id = rp.resultado_id WHERE r.sorteo_id = $1 AND rp.item_id = i.id)
+					ORDER BY i.orden, i.id LIMIT 1`, sid).Scan(&res.ItemID, &res.ItemNombre); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 					return err
 				}
 				if res.ItemID != uuid.Nil {
-					if _, err := tx.Exec(ctx, `INSERT INTO rifa_ganadores_historial (id, competition_id, item_id, item_nombre, boleto, nombre, actor)
-					SELECT $1, competition_id, id, nombre, $2, $2, $3 FROM rifa_items WHERE id = $4`, newID(), res.ParticipanteNombre, res.Actor, res.ItemID); err != nil {
+					if _, err := tx.Exec(ctx, `INSERT INTO sorteo_resultado_premios (resultado_id, item_id) VALUES ($1, $2)`, res.ID, res.ItemID); err != nil {
 						return err
 					}
 				}
@@ -728,7 +738,9 @@ func (s *Svc) registerSorteo() {
 			if _, err := s.sorteoDe(ctx, s.a.DB, in.CID, in.SorteoID); err != nil {
 				return nil, err
 			}
-			rows, err := s.a.DB.Query(ctx, `SELECT r.id, r.participante_id, r.participante_nombre, r.total, r.actor, r.created_at, r.sorteo_id, COALESCE(so.nombre, '')
+			rows, err := s.a.DB.Query(ctx, `SELECT r.id, r.participante_id, r.participante_nombre, r.total, r.actor, r.created_at, r.sorteo_id, COALESCE(so.nombre, ''),
+					COALESCE((SELECT jsonb_agg(jsonb_build_object('id', i.id, 'nombre', i.nombre, 'nota', rp.nota) ORDER BY i.orden, i.id)
+					FROM sorteo_resultado_premios rp JOIN rifa_items i ON i.id = rp.item_id WHERE rp.resultado_id = r.id), '[]'::jsonb)
 				FROM sorteo_resultados r LEFT JOIN sorteos so ON so.id = r.sorteo_id
 				WHERE r.competition_id = $1 AND ($2 = '00000000-0000-0000-0000-000000000000'::uuid OR r.sorteo_id = $2)
 				ORDER BY r.created_at DESC, r.id DESC LIMIT 100`, in.CID, in.SorteoID)
@@ -739,7 +751,7 @@ func (s *Svc) registerSorteo() {
 			items := []ResultadoSorteo{}
 			for rows.Next() {
 				var r ResultadoSorteo
-				if err := rows.Scan(&r.ID, &r.ParticipanteID, &r.ParticipanteNombre, &r.Total, &r.Actor, &r.CreatedAt, &r.SorteoID, &r.SorteoNombre); err != nil {
+				if err := rows.Scan(&r.ID, &r.ParticipanteID, &r.ParticipanteNombre, &r.Total, &r.Actor, &r.CreatedAt, &r.SorteoID, &r.SorteoNombre, &r.Premios); err != nil {
 					return nil, err
 				}
 				items = append(items, r)
@@ -758,6 +770,7 @@ func (s *Svc) registerSorteo() {
 // shows or hides them. Both changes travel as the public event `sorteo.ganadores`: the pages refetch on it, so a
 // draw or a flip of the switch is on screen in real time.
 func (s *Svc) registerGanadores() {
+	s.registerPremiosSorteo()
 	api := s.a.API
 	base := "/api/admin/competiciones/{cid}/sorteo"
 
@@ -799,7 +812,7 @@ func (s *Svc) registerGanadores() {
 				rows, err := s.a.DB.Query(ctx, `SELECT s.id, s.nombre, r.participante_nombre, r.created_at, it.nombre, it.descripcion, it.imagen_url, it.en
 					FROM sorteos s JOIN sorteo_resultados r ON r.sorteo_id = s.id AND r.competition_id = s.competition_id
 					LEFT JOIN LATERAL (SELECT i.nombre, i.descripcion, i.imagen_url, i.en FROM rifa_items i
-						WHERE i.competition_id = s.competition_id AND i.ganador_boleto = r.participante_nombre ORDER BY i.ganador_at DESC LIMIT 1) it ON true
+						JOIN sorteo_resultado_premios rp ON rp.item_id = i.id WHERE rp.resultado_id = r.id ORDER BY i.orden, i.id LIMIT 1) it ON true
 					WHERE s.competition_id = $1 ORDER BY s.orden, r.created_at DESC, r.id DESC`, c.ID)
 				if err != nil {
 					return nil, err
