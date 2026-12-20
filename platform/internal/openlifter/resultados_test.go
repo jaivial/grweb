@@ -70,3 +70,33 @@ func TestCategoriaDe(t *testing.T) {
 		}
 	}
 }
+
+func TestResultadosReordenanCategoriaCompartidaEntreSesiones(t *testing.T) {
+	meet := map[string]any{"weightClassesKgMen": []any{float64(83), float64(93)}}
+	filaSesion := func(nombre, flight string, peso, muerto float64, fallo int) *fila {
+		return &fila{Datos: Entrada{
+			Name: nombre, Flight: flight, Sex: "M", Divisions: []string{"AEP3"}, BodyweightKg: peso,
+			SquatKg: []float64{200}, BenchKg: []float64{125}, DeadliftKg: []float64{muerto},
+			SquatStatus: []int{1}, BenchStatus: []int{1}, DeadliftStatus: []int{fallo},
+		}}
+	}
+	primera := filaSesion("Primera sesión", "I", 82, 240, 1)
+	segunda := filaSesion("Segunda sesión", "K", 81, 255, 0)
+	otra := filaSesion("Otra categoría", "K", 90, 260, 1)
+	mesas := map[string]map[string]any{"mesa": meet}
+	entradas := map[string][]*fila{"mesa": {primera, segunda, otra}}
+
+	antes := calcularResultados(mesas, entradas, nil).Niveles[0].Sexos[0].Categorias
+	if len(antes) != 2 || antes[0].Categoria != "-83" || antes[0].Levantadores[0].Nombre != primera.Datos.Name || antes[0].Levantadores[1].Puesto != 0 {
+		t.Fatalf("clasificación provisional: %+v", antes)
+	}
+	segunda.Datos.DeadliftStatus[0] = 1
+	despues := calcularResultados(mesas, entradas, nil).Niveles[0].Sexos[0].Categorias
+	ls := despues[0].Levantadores
+	if ls[0].Nombre != segunda.Datos.Name || ls[0].Puesto != 1 || ls[0].Total != 580 || ls[1].Nombre != primera.Datos.Name || ls[1].Puesto != 2 || ls[1].Total != 565 {
+		t.Fatalf("clasificación acumulada: %+v", ls)
+	}
+	if despues[0].Mejores["dl"].Nombre != segunda.Datos.Name || despues[1].Levantadores[0].Puesto != 1 {
+		t.Fatalf("mejores marcas y categoría independiente: %+v", despues)
+	}
+}
