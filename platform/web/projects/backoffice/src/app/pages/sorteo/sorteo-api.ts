@@ -25,6 +25,7 @@ export interface ResultadoSorteo {
   id: string;
   sorteoId: string;
   sorteoNombre?: string;
+  premios?: { id: string; nombre: string; nota?: string }[];
   participanteId: string;
   participanteNombre: string;
   total: number;
@@ -103,8 +104,12 @@ export class SorteoApi {
     return firstValueFrom(this.http.post<ResultadoInyeccion>(`${this.b(cid)}/participantes/inyectar`, { inicio, fin }, { params: { sorteoId: sid } }));
   }
 
-  realizarSorteo(cid: string, sid: string): Promise<ResultadoSorteo> {
-    return firstValueFrom(this.http.post<ResultadoSorteo>(`${this.b(cid)}/realizar`, {}, { params: { sorteoId: sid } }));
+  realizarSorteo(cid: string, sid: string, itemId?: string): Promise<ResultadoSorteo> {
+    return firstValueFrom(this.http.post<ResultadoSorteo>(`${this.b(cid)}/realizar`, {}, { params: itemId ? { sorteoId: sid, itemId } : { sorteoId: sid } }));
+  }
+
+  guardarPremios(cid: string, sid: string, id: string, items: string[], nota?: string): Promise<void> {
+    return firstValueFrom(this.http.put<void>(`${this.b(cid)}/sorteos/${sid}/ganadores/${id}/premios`, { items, nota }));
   }
 
   async historial(cid: string, sid?: string): Promise<ResultadoSorteo[]> {
