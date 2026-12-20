@@ -616,7 +616,7 @@ func (s *Svc) registerSorteo() {
 	type realizarIn struct {
 		CID      uuid.UUID `path:"cid"`
 		SorteoID uuid.UUID `query:"sorteoId" doc:"Sorteo que se realiza (vacío: el primero de la competición)"`
-		ItemID   uuid.UUID `query:"itemId" doc:"Premio seleccionado de este sorteo"`
+		ItemID   uuid.UUID `query:"itemId" doc:"Premio de la rifa que se vincula al sorteo y se asigna al ganador"`
 	}
 	type borrarIn struct {
 		CID      uuid.UUID `path:"cid"`
@@ -695,12 +695,16 @@ func (s *Svc) registerSorteo() {
 				// The web (home + /sorteo) follows the winners in real time over the public stream.
 				if in.ItemID != uuid.Nil {
 					res.ItemID = in.ItemID
-					if err := tx.QueryRow(ctx, `SELECT i.nombre FROM sorteo_items si JOIN rifa_items i ON i.id = si.item_id
-						WHERE si.sorteo_id = $1 AND si.competition_id = $2 AND i.id = $3 AND i.competition_id = $2`,
-						sid, in.CID, in.ItemID).Scan(&res.ItemNombre); err != nil {
+					if err := tx.QueryRow(ctx, `SELECT nombre FROM rifa_items WHERE competition_id = $1 AND id = $2`,
+						in.CID, in.ItemID).Scan(&res.ItemNombre); err != nil {
 						if errors.Is(err, pgx.ErrNoRows) {
-							return problem.Unprocessable("PREMIO_NO_LIGADO", "Ese premio no está ligado al sorteo seleccionado.")
+							return problem.Unprocessable("PREMIO_NO_VALIDO", "Ese premio no pertenece a la competición.")
 						}
+						return err
+					}
+					if _, err := tx.Exec(ctx, `INSERT INTO sorteo_items (id, competition_id, sorteo_id, item_id)
+						VALUES ($1, $2, $3, $4) ON CONFLICT (sorteo_id, item_id) DO NOTHING`,
+						newID(), in.CID, sid, in.ItemID); err != nil {
 						return err
 					}
 				} else if err := tx.QueryRow(ctx, `SELECT i.id, i.nombre FROM sorteo_items si JOIN rifa_items i ON i.id = si.item_id

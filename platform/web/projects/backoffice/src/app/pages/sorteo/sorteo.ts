@@ -87,7 +87,7 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
         <gr-field label="Premio que se sortea" for="premio-sorteo">
           <select grInput id="premio-sorteo" [ngModel]="premioActual()" (ngModelChange)="elegirPremio($event)">
             <option value="">Asignación automática del sorteo</option>
-            @for (it of premiosLigados(); track it.id) { <option [value]="it.id">{{ it.nombre }}</option> }
+            @for (it of items() ?? []; track it.id) { <option [value]="it.id">{{ it.nombre }}</option> }
           </select>
         </gr-field>
       }
@@ -360,11 +360,10 @@ export class SorteoPage {
   protected readonly tabs = computed(() => (this.soloSorteo() ? this.todosLosTabs.filter((t) => t.v === 'participantes' || t.v === 'sortear' || t.v === 'ganadores') : this.todosLosTabs));
   protected readonly sorteos = signal<SorteoItem[] | null | undefined>(undefined);
   protected readonly sorteoId = signal('');
-  protected readonly premiosLigados = computed(() => this.sorteos()?.find((s) => s.id === this.sorteoId())?.items ?? []);
   private readonly seleccionPremio = signal({ sid: '', id: '' });
   protected readonly premioActual = computed(() => {
     const { sid, id } = this.seleccionPremio();
-    return sid === this.sorteoId() && this.premiosLigados().some((it) => it.id === id) ? id : '';
+    return sid === this.sorteoId() && this.items()?.some((it) => it.id === id) ? id : '';
   });
 
   protected elegirPremio(id: string): void {
