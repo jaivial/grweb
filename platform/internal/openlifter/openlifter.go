@@ -1102,7 +1102,7 @@ func (s *Svc) sincronizar(ctx context.Context, cid uuid.UUID, por string, b Cuer
 				events.Competition(cid.String()), events.ForPermission("directo.operar"), events.Subject("openlifter"))); err != nil {
 				return err
 			}
-			// the public results page (/resultados-aep) refetches: no data in the event, only that something changed
+			// the public results page (/resultados) refetches: no data in the event, only that something changed
 			if err := events.Enqueue(ctx, tx, events.New(ctx, "openlifter.resultados", map[string]any{},
 				events.Competition(cid.String()), events.Audience(events.Public), events.Subject("openlifter"))); err != nil {
 				return err
