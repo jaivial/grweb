@@ -194,7 +194,7 @@ const PUESTO = ['', 'text-[#d4af37]', 'text-[#c0c4cc]', 'text-[#c8835a]'];
             </section>
           }
           @case ('clasificacion') {
-            <a [routerLink]="'/resultados/aep' | loc" class="mb-3 inline-flex min-h-11 items-center text-label-s text-accent-text hover:underline">{{ t().porNivel }}</a>
+            <a [routerLink]="'/resultados' | loc" class="mb-3 inline-flex min-h-11 items-center text-label-s text-accent-text hover:underline">{{ t().porNivel }}</a>
             @if (porSexo().F.length && porSexo().M.length) {
               <div class="mb-3 flex gap-2" role="tablist" [attr.aria-label]="t().categoria">
                 @for (s of sexos; track s) { @if (porSexo()[s].length) {

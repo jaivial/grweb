@@ -317,7 +317,7 @@ interface EdicionCard { e: Edicion; c: CompeticionPublica | null; publicado: boo
 
 const TR = {
   es: {
-    titulo: 'Resultados de la', crumb: 'Resultados', eyebrow: 'Clasificaciones', sub: 'Clasificaciones completas por categoría, podios y mejores levantadores de cada edición.',
+    titulo: 'Ediciones de la', crumb: 'Ediciones', eyebrow: 'Clasificaciones', sub: 'Clasificaciones completas por categoría, podios y mejores levantadores de cada edición.',
     edEyebrow: 'Ediciones', edTitulo: 'Todas las *ediciones*', celebrada: 'Celebrada', proxima: 'Próxima edición', fechaPc: 'Fecha por confirmar', verResultados: 'Ver resultados', masInfo: 'Más información', porNivel: 'Resultados por nivel AEP',
     comoEyebrow: 'Cómo se clasifica', comoTitulo: 'Total y *puntos GL*',
     como: [{ t: 'Por categoría', d: 'Gana el mayor total (sentadilla + banca + peso muerto). En caso de empate, gana quien pesó menos.' }, { t: 'Mejor levantador', d: 'Se compara a atletas de distinto peso con los puntos GL de la IPF.' }, { t: 'Clasificación oficial', d: 'El acta oficial la publica la AEP en PDF tras la competición.' }],
@@ -325,7 +325,7 @@ const TR = {
     seoT: 'Resultados · GR Strength Cup', seoD: 'Clasificaciones por categoría, podios y mejores levantadores (puntos GL) de cada edición de la GR Strength Cup.',
   },
   en: {
-    titulo: 'Results of the', crumb: 'Results', eyebrow: 'Standings', sub: 'Full standings by class, podiums and best lifters from every edition.',
+    titulo: 'Editions of the', crumb: 'Editions', eyebrow: 'Standings', sub: 'Full standings by class, podiums and best lifters from every edition.',
     edEyebrow: 'Editions', edTitulo: 'All the *editions*', celebrada: 'Held', proxima: 'Next edition', fechaPc: 'Date to be confirmed', verResultados: 'See results', masInfo: 'More information', porNivel: 'Results by AEP level',
     comoEyebrow: 'How the ranking works', comoTitulo: 'Total and *GL points*',
     como: [{ t: 'By class', d: 'The highest total wins (squat + bench + deadlift). In a tie, the lighter lifter wins.' }, { t: 'Best lifter', d: 'Athletes of different bodyweights are compared using IPF GL points.' }, { t: 'Official standings', d: 'The AEP publishes the official results sheet as a PDF after the competition.' }],
@@ -365,7 +365,7 @@ const TR = {
                       @if (x.c?.evento!.nivel) { <li class="flex items-center gap-2"><gr-icon name="trophy" [size]="14" class="text-accent-text" />{{ x.c?.evento!.nivel }}</li> }
                     </ul>
                     <div class="mt-auto flex flex-wrap gap-2 pt-3">
-                      @if (x.e.slug === slug) { <a grButton variant="primary" [routerLink]="'/resultados/aep' | loc" iconRight="arrow-right">{{ t().porNivel }}</a> }
+                      @if (x.e.slug === slug) { <a grButton variant="primary" [routerLink]="'/resultados' | loc" iconRight="arrow-right">{{ t().porNivel }}</a> }
                       @if (x.publicado) { <a grButton variant="outline" [routerLink]="'/resultados/' + x.e.anio | loc" iconRight="arrow-right">{{ t().verResultados }}</a> }
                     </div>
                   </div>
@@ -404,7 +404,7 @@ export class ResultadosIndexPage {
         return { e, c, publicado: !!r?.publicado };
       }));
       this.cards.set(cards);
-      await applySeo(cms, seo, '/resultados', this.t().seoT, this.t().seoD);
+      await applySeo(cms, seo, '/ediciones', this.t().seoT, this.t().seoD);
     });
   }
 }

@@ -168,14 +168,24 @@ func categoriaOL(w string) string {
 	return "-" + w
 }
 
+// barraPrevia is the lifter the desk had on the bar in its previous sync (Redis, per desk).
+type barraPrevia struct {
+	EntryID   int    `json:"entryId"`
+	Numero    int    `json:"numero"`
+	Lift      string `json:"lift"`
+	Pendiente bool   `json:"pendiente"` // its attempt had no decision yet
+}
+
 // turnoLive is the desk's order as live receives it: the linked athlete, or the name on the desk when the entry has
-// no athlete in GR Cup (live shows that turn as «atleta no registrado» instead of skipping it).
-func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identidad, niv niveles, day int, mesa string) map[string]any {
+// no athlete in GR Cup (live shows that turn as «atleta no registrado» instead of skipping it). previa is who was on
+// the bar in the previous sync: once judged and replaced on the bar it goes as «veredicto» (OpenLifter moves to the
+// next lifter the moment Good / No Lift is pressed, so the desk never sends that verdict on the bar).
+func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identidad, niv niveles, day int, mesa string, previa *barraPrevia) map[string]any {
 	por := map[int]*fila{}
 	for _, f := range filas {
 		por[f.EntryID] = f
 	}
-	item := func(x TurnoEntrada, enPlata bool) map[string]any {
+	item := func(x TurnoEntrada, enPlata bool, lift string) map[string]any {
 		f := por[x.EntryID]
 		if f == nil {
 			return nil
@@ -228,13 +238,18 @@ func turnoLive(t *Turno, lift string, filas []*fila, ids map[uuid.UUID]*identida
 	}
 	out := map[string]any{"siguientes": []map[string]any{}}
 	if t.Actual != nil {
-		if m := item(*t.Actual, true); m != nil {
+		if m := item(*t.Actual, true, lift); m != nil {
 			out["actual"] = m
+		}
+	}
+	if previa != nil && previa.Pendiente && (t.Actual == nil || previa.EntryID != t.Actual.EntryID || previa.Numero != t.Actual.Numero || previa.Lift != lift) {
+		if m := item(TurnoEntrada{EntryID: previa.EntryID, Numero: previa.Numero}, true, previa.Lift); m != nil && m["resultado"] != nil {
+			out["veredicto"] = m
 		}
 	}
 	sig := []map[string]any{}
 	for _, x := range t.Siguientes {
-		if m := item(x, false); m != nil && len(sig) < 10 {
+		if m := item(x, false, lift); m != nil && len(sig) < 10 {
 			sig = append(sig, m)
 		}
 	}
@@ -635,7 +650,26 @@ func (s *Svc) aplicar(ctx context.Context, cid uuid.UUID, mesa, por string, fila
 			if err != nil {
 				niv = niveles{}
 			}
-			body["turno"] = turnoLive(grupo.Turno, grupo.Lift, filas, ids, niv, grupo.Day, mesa)
+			clave := s.a.Keys.Of("openlifter", "barra", cid.String(), mesa)
+			var previa *barraPrevia
+			if raw, err := s.a.Redis.Get(ctx, clave).Bytes(); err == nil {
+				var b barraPrevia
+				if json.Unmarshal(raw, &b) == nil {
+					previa = &b
+				}
+			}
+			body["turno"] = turnoLive(grupo.Turno, grupo.Lift, filas, ids, niv, grupo.Day, mesa, previa)
+			if a := grupo.Turno.Actual; a != nil {
+				pendiente := false
+				for _, f := range filas {
+					if st := statusDe(&f.Datos, grupo.Lift); f.EntryID == a.EntryID && a.Numero >= 1 {
+						pendiente = a.Numero > len(st) || st[a.Numero-1] == 0
+					}
+				}
+				if v, err := json.Marshal(barraPrevia{a.EntryID, a.Numero, grupo.Lift, pendiente}); err == nil {
+					_ = s.a.Redis.Set(ctx, clave, v, 12*time.Hour).Err()
+				}
+			}
 		}
 	}
 	if len(lote) == 0 && body["estado"] == nil && body["turno"] == nil {

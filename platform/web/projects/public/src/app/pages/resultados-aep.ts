@@ -51,7 +51,7 @@ const T = {
   },
 };
 
-/** /resultados/aep: every lifter of the OpenLifter desks (with or without a GR Cup profile) by AEP level, sex and
+/** /resultados: every lifter of the OpenLifter desks (with or without a GR Cup profile) by AEP level, sex and
  *  weight class, the absolute winner by IPF GL of each sex and level and the best lift of each class. Public, no
  *  account; it refetches on the public event `openlifter.resultados` (any change on a desk). */
 @Component({
@@ -59,7 +59,7 @@ const T = {
   imports: [Page, GrAlert, GrIcon, GrSkeleton, RouterLink, LocPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <gr-page [title]="t().titulo" [accent]="t().accent" [section]="t().seccion" [crumb]="'AEP'">
+    <gr-page [title]="t().titulo" [accent]="t().accent">
       @let r = res();
       @if (r === undefined) { <gr-skeleton class="h-96 rounded-lg" /> }
       @else if (r === null) { <gr-alert tone="warning" [title]="t().falloT">{{ t().falloD }}</gr-alert> }
@@ -213,7 +213,7 @@ export class ResultadosAepPage {
     const seo = inject(Seo);
     void inject(PendingTasks).run(async () => {
       await this.cargar();
-      await applySeo(cms, seo, '/resultados/aep', this.t().seoT, this.t().seoD);
+      await applySeo(cms, seo, '/resultados', this.t().seoT, this.t().seoD);
     });
     if (!isPlatformBrowser(inject(PLATFORM_ID))) return;
     let tm: ReturnType<typeof setTimeout> | undefined;
