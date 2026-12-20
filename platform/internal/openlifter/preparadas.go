@@ -478,7 +478,10 @@ func (s *Svc) registerPreparadas() {
 
 // guardarSetup keeps the server copy of the meet setup in step with the desk (sync with «meet»).
 func guardarSetup(ctx context.Context, tx pgx.Tx, cid uuid.UUID, mesa, por string, meet map[string]any) error {
+	// the naming of the flights belongs to the server (…/meet/flights): the desk's setup never overwrites it
 	_, err := tx.Exec(ctx, `INSERT INTO meets (competition_id, mesa, meet, por) VALUES ($1,$2,$3,$4)
-		ON CONFLICT (competition_id, mesa) DO UPDATE SET meet = $3, por = $4, updated_at = now()`, cid, mesa, meet, por)
+		ON CONFLICT (competition_id, mesa) DO UPDATE SET meet = $3::jsonb || jsonb_strip_nulls(jsonb_build_object(
+			'grcupEtiquetaFlight', meets.meet->'grcupEtiquetaFlight', 'grcupNumeracionFlight', meets.meet->'grcupNumeracionFlight')),
+			por = $4, updated_at = now()`, cid, mesa, meet, por)
 	return err
 }
