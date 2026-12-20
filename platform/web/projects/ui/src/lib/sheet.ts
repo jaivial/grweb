@@ -15,7 +15,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
   styles: `
     .gr-sheet-velo { animation: gr-sheet-velo 0.2s ease-out both; }
     .gr-sheet-panel { animation: gr-sheet-sube 0.3s cubic-bezier(0.32, 0.72, 0, 1) both; }
-    @media (min-width: 768px) { .gr-sheet-panel { animation-name: gr-sheet-entra; } }
+    @media (min-width: 768px) { .gr-sheet-panel:not(.gr-sheet-inferior) { animation-name: gr-sheet-entra; } }
     @keyframes gr-sheet-velo { from { opacity: 0; } }
     @keyframes gr-sheet-sube { from { transform: translateY(100%); } }
     @keyframes gr-sheet-entra { from { transform: translateX(100%); } }
@@ -23,10 +23,11 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
   `,
   template: `
     @if (abierto()) {
-      <div class="fixed inset-0 z-50 flex items-end justify-center md:justify-end">
+      <div class="fixed inset-0 z-50 flex items-end justify-center" [class.md:justify-end]="!inferior()">
         <button type="button" tabindex="-1" class="gr-sheet-velo fixed inset-0 bg-black/70 backdrop-blur-[2px]" [attr.aria-label]="cerrarTxt()" (click)="cerrar.emit()"></button>
         <div #panel role="dialog" aria-modal="true" [attr.aria-labelledby]="tituloId" tabindex="-1"
-          class="gr-sheet-panel relative flex max-h-[92dvh] w-full flex-col rounded-t-2xl border border-line-strong bg-bg-raised shadow-card outline-none md:h-full md:max-h-none md:w-[440px] md:rounded-none md:border-y-0 md:border-r-0">
+          class="gr-sheet-panel relative flex max-h-[92dvh] w-full flex-col rounded-t-2xl border border-line-strong bg-bg-raised shadow-card outline-none" [class.gr-sheet-inferior]="inferior()"
+          [class]="inferior() ? 'md:max-w-xl' : 'md:h-full md:max-h-none md:w-[440px] md:rounded-none md:border-y-0 md:border-r-0'">
           <header class="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-3.5 md:py-4">
             <h2 [id]="tituloId" class="text-display-xs">{{ titulo() }}</h2>
             <button type="button" class="-m-2 flex size-11 items-center justify-center rounded-sm text-text-secondary hover:text-text-primary" [attr.aria-label]="cerrarTxt()" (click)="cerrar.emit()">
@@ -44,6 +45,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
 export class GrSheet {
   private readonly doc = inject(DOCUMENT);
   readonly abierto = input(false);
+  readonly inferior = input(false);
   readonly titulo = input('');
   /** Texto accesible del botón de cerrar y del velo. */
   readonly cerrarTxt = input('Cerrar');
