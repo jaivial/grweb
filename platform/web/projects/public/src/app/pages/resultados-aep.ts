@@ -72,26 +72,26 @@ const T = {
         <!-- nivel AEP -->
         <div role="tablist" [attr.aria-label]="t().nivel" class="mt-6 flex gap-2 overflow-x-auto [scrollbar-width:none]">
           @for (n of r.niveles; track n.nivel) {
-            <button type="button" role="tab" [attr.aria-selected]="nivelSel() === n.nivel" (click)="elegirNivel(n.nivel)"
+            <button type="button" role="tab" [attr.aria-selected]="nivel()?.nivel === n.nivel" (click)="elegirNivel(n.nivel)"
               class="inline-flex h-11 shrink-0 items-center rounded-full border px-5 text-label-m uppercase"
-              [class]="nivelSel() === n.nivel ? 'border-accent bg-accent/16 text-text-primary' : 'border-line-strong text-text-secondary hover:text-text-primary'">{{ nombreNivel(n.nivel) }}</button>
+              [class]="nivel()?.nivel === n.nivel ? 'border-accent bg-accent/16 text-text-primary' : 'border-line-strong text-text-secondary hover:text-text-primary'">{{ nombreNivel(n.nivel) }}</button>
           }
         </div>
         @if (nivel(); as n) {
           <!-- ganador absoluto por sexo (IPF GL) -->
           <div class="mt-6 grid gap-3 md:grid-cols-2">
             @for (s of n.sexos; track s.sexo) {
-              <div class="flex items-center gap-4 rounded-lg border border-accent/40 bg-[linear-gradient(120deg,#3a0f17,#1b1112_70%)] p-5">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-accent/40 bg-[linear-gradient(120deg,#3a0f17,#1b1112_70%)] p-5">
                 <span class="flex size-12 shrink-0 items-center justify-center rounded-pill border border-[#c9a227]/60 bg-[#c9a227]/15 text-[#e3c25a]"><gr-icon name="award" [size]="22" /></span>
                 <div class="min-w-0 flex-1">
-                  <p class="text-mono-xs text-text-tertiary uppercase">{{ t().absEyebrow }} · {{ nombreNivel(n.nivel) }} · {{ s.sexo === 'F' ? t().fem : t().masc }}</p>
+                  <p class="text-mono-xs break-words text-text-tertiary uppercase">{{ t().absEyebrow }} · {{ nombreNivel(n.nivel) }} · {{ s.sexo === 'F' ? t().fem : t().masc }}</p>
                   @if (s.absoluto; as a) {
-                    <p class="truncate font-display text-[24px] uppercase italic">{{ a.nombre }}</p>
+                    <p class="font-display text-[22px] leading-tight uppercase italic break-words md:text-[24px]">{{ a.nombre }}</p>
                     <p class="truncate text-body-xs text-text-tertiary">{{ a.club || t().noRegistrado }}</p>
                   } @else { <p class="text-body-s text-text-secondary">{{ t().sinAbs }}</p> }
                 </div>
                 @if (s.absoluto; as a) {
-                  <div class="text-right"><p class="font-display text-[28px] leading-none text-accent-text italic">{{ num(a.gl) }} GL</p><p class="text-mono-xs text-text-tertiary">{{ num(a.total) }} kg</p></div>
+                  <div class="text-right max-sm:flex max-sm:w-full max-sm:items-baseline max-sm:gap-3 max-sm:pl-16 max-sm:text-left"><p class="font-display text-[28px] leading-none text-accent-text italic">{{ num(a.gl) }} GL</p><p class="text-mono-xs text-text-tertiary">{{ num(a.total) }} kg</p></div>
                 }
               </div>
             }
