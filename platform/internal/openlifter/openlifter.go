@@ -82,6 +82,7 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	s.registerPreparadas()
 	s.registerHorario()
 	s.registerCRUD()
+	s.registerFlights()
 	s.registerResultados()
 	a.Go(s.trabajadorOficiales)
 	return nil
@@ -843,6 +844,7 @@ func (s *Svc) register() {
 			Grupo       json.RawMessage   `json:"grupo,omitempty" doc:"Grupo de levantamiento de la mesa (día, plataforma, flight, movimiento)"`
 			Entradas    []json.RawMessage `json:"entradas" doc:"Entradas de OpenLifter cambiadas desde «desde»"`
 			IDs         []int             `json:"ids" doc:"Ids de todas las entradas de la mesa (las que falten en un navegador se han borrado)"`
+			Flights     *FlightsMesa      `json:"flights,omitempty" doc:"Cómo se llaman los flights (meet setup)"`
 		}
 	}
 	// The other browsers of the same desk follow it in real time: on the admin event «openlifter.mesa» they ask for
@@ -889,6 +891,11 @@ func (s *Svc) register() {
 			}
 			if o.Body.IDs, err = pgx.CollectRows(filasIDs, pgx.RowTo[int]); err != nil {
 				return nil, err
+			}
+			var meet map[string]any
+			if s.a.DB.QueryRow(ctx, `SELECT meet FROM meets WHERE competition_id = $1 AND mesa = $2`, in.CID, in.Mesa).Scan(&meet) == nil {
+				f := flightsDe(meet)
+				o.Body.Flights = &f
 			}
 			return o, nil
 		})
