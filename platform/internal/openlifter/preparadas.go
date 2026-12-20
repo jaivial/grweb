@@ -98,6 +98,17 @@ func juzgada(e map[string]any) bool {
 	return false
 }
 
+// marcarOficial puts the official group of an entry on its map for asignarHorario: _grupo (group in the session),
+// _oficial (group in the whole official list) and _orden (official order).
+func marcarOficial(e map[string]any, g grupoOficial) {
+	if g.Grupo > 0 {
+		e["_grupo"] = g.Grupo
+	}
+	if g.Global > 0 && g.Orden > 0 {
+		e["_oficial"], e["_orden"] = g.Global, g.Orden
+	}
+}
+
 // flightDe: A…Z, then AA, AB… (OpenLifter allows 2 characters).
 func flightDe(n int) string {
 	if n < 26 {
@@ -249,7 +260,13 @@ func asignarHorario(meet map[string]any, entradas []map[string]any, links map[in
 			if g < 1 {
 				g = 1
 			}
-			e["day"], e["platform"], e["flight"], e["lot"] = d, 1, flightDe(base+g-1), s.lotes[i]
+			flight, lote := flightDe(base+g-1), s.lotes[i]
+			if o, _ := e["_oficial"].(int); o > 0 && dias == 1 {
+				// a meet of one day holds every session: the flight is the group of the official list (group 1 = A,
+				// group 14 = N, as the «Ord.» hundreds) and the lot its official order, whatever dates have passed
+				flight, lote = flightDe(o-1), e["_orden"].(int)
+			}
+			e["day"], e["platform"], e["flight"], e["lot"] = d, 1, flight, lote
 			h.Asignadas++
 		}
 	}
@@ -400,13 +417,15 @@ func (s *Svc) registerPreparadas() {
 				}
 				grupos := s.gruposOficiales(ctx, in.CID, in.Mesa, niv, nombres)
 				for _, e := range m.Entradas {
-					if id, ok := entryID(e); ok && grupos[id] > 0 {
-						e["_grupo"] = grupos[id]
+					if id, ok := entryID(e); ok {
+						marcarOficial(e, grupos[id])
 					}
 				}
 				m.Horario = asignarHorario(m.Meet, m.Entradas, links, sn, niv, in.Mesa)
 				for _, e := range m.Entradas {
 					delete(e, "_grupo")
+					delete(e, "_oficial")
+					delete(e, "_orden")
 				}
 			}
 			s.a.Log.Info("openlifter.meet_abierto", "mesa", in.Mesa, "entradas", len(m.Entradas), "horario", m.Horario.Publicado, "asignadas", m.Horario.Asignadas)

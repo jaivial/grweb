@@ -336,10 +336,17 @@ func (s *Svc) trabajadorOficiales(ctx context.Context) {
 	}
 }
 
-// gruposOficiales: the official group (1, 2…) of each desk entry, by its name among the official rows of the desk's
-// levels (an entry matched by hand or by the AI uses its stored official row). Each group is a flight.
-func (s *Svc) gruposOficiales(ctx context.Context, cid uuid.UUID, mesa string, niv niveles, nombres map[int]string) map[int]int {
-	out := map[int]int{}
+// grupoOficial: where the official weigh-in list puts an entry. Grupo is the group inside its session (1, 2…),
+// Global the group in the whole list (session 1 group 1 = 1, session 1 group 2 = 2…, the «Ord.» hundreds of the AEP
+// list) and Orden its official order («Ord.», 910).
+type grupoOficial struct {
+	Grupo, Global, Orden int
+}
+
+// gruposOficiales: the official group of each desk entry, by its name among the official rows of the desk's levels
+// (an entry matched by hand or by the AI uses its stored official row). Each group is a flight.
+func (s *Svc) gruposOficiales(ctx context.Context, cid uuid.UUID, mesa string, niv niveles, nombres map[int]string) map[int]grupoOficial {
+	out := map[int]grupoOficial{}
 	nivs := nivelesMesa(niv, mesa)
 	if len(nivs) == 0 {
 		return out
@@ -348,11 +355,13 @@ func (s *Svc) gruposOficiales(ctx context.Context, cid uuid.UUID, mesa string, n
 	if err != nil || len(ofs) == 0 {
 		return out
 	}
-	porClave := map[string][]int{}
-	porID := map[uuid.UUID]int{}
+	global := globalesOficiales(ofs)
+	porClave := map[string][]grupoOficial{}
+	porID := map[uuid.UUID]grupoOficial{}
 	for _, o := range ofs {
-		porClave[clave(o.Nombre)] = append(porClave[clave(o.Nombre)], o.Grupo)
-		porID[o.ID] = o.Grupo
+		g := grupoOficial{Grupo: o.Grupo, Global: global[[2]int{o.Sesion, o.Grupo}], Orden: o.Orden}
+		porClave[clave(o.Nombre)] = append(porClave[clave(o.Nombre)], g)
+		porID[o.ID] = g
 	}
 	for id, n := range nombres {
 		if gs := porClave[clave(n)]; len(gs) == 1 {
@@ -367,9 +376,43 @@ func (s *Svc) gruposOficiales(ctx context.Context, cid uuid.UUID, mesa string, n
 	for rows.Next() {
 		var id int
 		var oid uuid.UUID
-		if rows.Scan(&id, &oid) == nil && porID[oid] > 0 {
-			out[id] = porID[oid]
+		if rows.Scan(&id, &oid) != nil {
+			continue
 		}
+		if g, ok := porID[oid]; ok {
+			out[id] = g
+		}
+	}
+	return out
+}
+
+// globalesOficiales numbers the official groups of the list in order (by start, session and group): 1, 2…
+func globalesOficiales(ofs []oficial) map[[2]int]int {
+	type g struct {
+		inicio        time.Time
+		sesion, grupo int
+	}
+	vistos := map[[2]int]bool{}
+	var gs []g
+	for _, o := range ofs {
+		k := [2]int{o.Sesion, o.Grupo}
+		if !vistos[k] {
+			vistos[k] = true
+			gs = append(gs, g{o.Inicio, o.Sesion, o.Grupo})
+		}
+	}
+	sort.Slice(gs, func(i, j int) bool {
+		if !gs[i].inicio.Equal(gs[j].inicio) {
+			return gs[i].inicio.Before(gs[j].inicio)
+		}
+		if gs[i].sesion != gs[j].sesion {
+			return gs[i].sesion < gs[j].sesion
+		}
+		return gs[i].grupo < gs[j].grupo
+	})
+	out := map[[2]int]int{}
+	for i, x := range gs {
+		out[[2]int{x.sesion, x.grupo}] = i + 1
 	}
 	return out
 }
