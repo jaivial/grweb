@@ -225,68 +225,64 @@ const vacio = (): RifaItemIn => ({ nombre: '', descripcion: '', imagenUrl: null,
     </ng-template>
 
     <ng-template #ganadores>
-      @let gs = ganadoresLista();
-      <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
-        <section class="rounded-lg border border-line-subtle bg-bg-card p-6">
-          <h2 class="text-ui-h5">Ganadores de los sorteos</h2>
-          <p class="mt-1 text-body-s text-text-tertiary">Añade o edita los premios de cada boleto ganador desde el botón de tres puntos.</p>
-          @if (gs === undefined) { <gr-skeleton class="mt-4 h-40 rounded-md" /> }
-          @else if (!gs?.length) { <gr-empty icon="gift" title="Aún no hay boletos sorteados" class="mt-4" /> }
-          @else {
-            <ul class="mt-4 flex flex-col divide-y divide-line-subtle">
-              @for (w of gs; track w.id) {
-                @let premios = w.premios ?? [];
-                <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-                  <div class="min-w-0">
-                    <p class="text-label-m">Boleto nº {{ w.participanteNombre }} <span class="text-text-tertiary">· {{ w.sorteoNombre }}</span></p>
-                    <p class="text-body-xs text-text-tertiary">{{ fechaHora(w.createdAt) }} @if (!premios.length) { · Sin premios asignados }</p>
-                    @for (it of premios; track it.id) {
-                      <p class="text-body-xs text-success">{{ it.nombre }} @if (it.nota) { <span class="text-text-tertiary">· {{ it.nota }}</span> }</p>
-                    }
-                  </div>
-                  @if (puede()) {
-                    <button type="button" class="flex size-11 items-center justify-center rounded-sm hover:bg-bg-raised" aria-haspopup="dialog"
-                      [attr.aria-label]="'Acciones del boleto ' + w.participanteNombre" (click)="ganadorAcciones.set(w)"><gr-icon name="more" [size]="16" /></button>
-                  }
-                </li>
-              }
-            </ul>
-          }
-        </section>
-        <section class="flex flex-col gap-5 rounded-lg border border-line-subtle bg-bg-card p-6">
-          <h2 class="text-ui-h5">Ítems ligados por sorteo</h2>
-          <p class="text-body-s text-text-tertiary">Todos los sorteos (workspaces) con sus ítems: al sortear uno, el primer ítem ligado sin ganador se asigna automáticamente al boleto ganador.</p>
-          @let sus = sorteos() ?? [];
-          @if (!sus.length) { <gr-empty icon="gift" title="Aún no hay sorteos" /> }
-          @else {
-            <div class="flex flex-col gap-4">
-              @for (so of sus; track so.id) {
-                <div class="flex flex-col gap-3 rounded-md border border-line-subtle p-4">
-                  <div class="flex items-center justify-between gap-3">
-                    <p class="min-w-0 truncate text-label-m font-medium">{{ so.nombre }}</p>
-                    @if (puede() && so.id) {
-                      <div class="flex shrink-0 items-center gap-1">
-                        <button grButton variant="secondary" size="s" icon="check" [loading]="guardando()" aria-label="Guardar ítems de este sorteo" (click)="guardarLiga(so.id)">Guardar</button>
-                        <button type="button" class="flex size-9 items-center justify-center rounded-sm text-error hover:bg-bg-raised" aria-label="Eliminar este sorteo" (click)="borrarSorteo(so.id)"><gr-icon name="trash" [size]="16" /></button>
+      <div class="flex flex-col gap-3">
+        @if (ganadoresLista() === undefined) { <gr-skeleton class="h-40 rounded-md" /> }
+        @else if (ganadoresLista() === null) {
+          <gr-empty icon="gift" title="No se pudieron cargar los ganadores" />
+        } @else {
+          @for (s of ganadoresPorSorteo(); track s.id; let primero = $first) {
+            <details class="group rounded-lg border border-line-subtle bg-bg-card" [open]="primero">
+              <summary class="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-lg px-4 py-3 [&::-webkit-details-marker]:hidden">
+                <gr-icon name="chevron-down" [size]="18" class="shrink-0 text-text-tertiary group-open:rotate-180" />
+                <span class="min-w-0 flex-1 break-words text-ui-h5">{{ s.nombre }}</span>
+                <span class="shrink-0 text-body-xs text-text-tertiary">{{ s.ganadores.length }} {{ s.ganadores.length === 1 ? 'ganador' : 'ganadores' }}</span>
+              </summary>
+              <ul class="grid gap-3 border-t border-line-subtle p-4 xl:grid-cols-2">
+                @for (w of s.ganadores; track w.id) {
+                  <li class="flex min-w-0 flex-col gap-2 rounded-md border border-line-subtle bg-bg-raised p-3">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="break-words text-label-m">Boleto nº {{ w.participanteNombre }}</p>
+                        <time class="text-body-xs text-text-tertiary" [attr.datetime]="w.createdAt">{{ fechaHora(w.createdAt) }}</time>
                       </div>
-                    }
-                  </div>
-                  @let its = items() ?? [];
-                  @if (!its.length) { <p class="text-body-xs text-text-tertiary">Aún no hay items en la rifa.</p> }
-                  @else {
-                    <ul class="flex flex-col gap-2">
-                      @for (it of its; track it.id) {
-                        <li class="flex items-center justify-between gap-3 rounded-md border border-line-subtle px-3 py-2">
-                          <label class="flex min-w-0 items-center gap-2 text-label-s"><input type="checkbox" [checked]="ligadosDe(so.id).includes(it.id)" (change)="alternarLigado(so.id, it.id, $event.target.checked)" [disabled]="!puede()" />{{ it.nombre }}</label>
-                        </li>
-                      }
-                    </ul>
+                      <div class="flex shrink-0 gap-1">
+                        <button type="button" class="flex size-11 items-center justify-center rounded-sm hover:bg-bg-card" aria-haspopup="dialog"
+                          [attr.aria-label]="'Información del boleto ' + w.participanteNombre" (click)="ganadorDetalle.set(w)"><gr-icon name="info" [size]="18" /></button>
+                        @if (puede()) {
+                          <button type="button" class="flex size-11 items-center justify-center rounded-sm hover:bg-bg-card" aria-haspopup="dialog"
+                            [attr.aria-label]="'Acciones del boleto ' + w.participanteNombre" (click)="ganadorAcciones.set(w)"><gr-icon name="more" [size]="18" /></button>
+                        }
+                      </div>
+                    </div>
+                    @for (premio of w.premios ?? []; track premio.id) {
+                      <p class="flex items-start gap-2 break-words text-body-s text-text-secondary"><gr-icon name="gift" [size]="16" class="mt-0.5 shrink-0 text-accent-text" /><span class="min-w-0">{{ premio.nombre }}</span></p>
+                    } @empty { <p class="text-body-s text-text-tertiary">Sin premios asignados</p> }
+                  </li>
+                } @empty { <li class="text-body-s text-text-tertiary">Aún no hay boletos sorteados.</li> }
+              </ul>
+            </details>
+          } @empty { <gr-empty icon="gift" title="Aún no hay sorteos" /> }
+        }
+        <gr-sheet [abierto]="!!ganadorDetalle()" [inferior]="true"
+          [titulo]="'Boleto nº ' + (ganadorDetalle()?.participanteNombre ?? '')" (cerrar)="ganadorDetalle.set(null)">
+          @if (ganadorDetalle(); as w) {
+            <p class="mb-4 text-body-s text-text-tertiary">{{ w.sorteoNombre }} · {{ fechaHora(w.createdAt) }}</p>
+            <div class="flex flex-col gap-4">
+              @for (premio of w.premios ?? []; track premio.id) {
+                @let it = item(premio.id);
+                <article class="flex min-w-0 flex-col gap-2 rounded-md border border-line-subtle p-3">
+                  @if (it?.imagenUrl; as imagen) {
+                    <img [src]="imagen" [alt]="premio.nombre" class="max-h-64 w-full rounded-sm bg-bg-card object-contain" />
                   }
-                </div>
-              }
+                  <h3 class="break-words text-label-m">{{ premio.nombre }}</h3>
+                  @if (it?.descripcion; as descripcion) { <p class="whitespace-pre-line break-words text-body-s text-text-secondary">{{ descripcion }}</p> }
+                  @if (it?.donante; as donante) { <p class="text-body-s text-text-tertiary">Donado por {{ donante }}</p> }
+                  @if (premio.nota) { <p class="break-words text-body-s text-text-tertiary">Contacto · {{ premio.nota }}</p> }
+                </article>
+              } @empty { <p class="text-body-s text-text-tertiary">Sin premios asignados.</p> }
             </div>
           }
-        </section>
+        </gr-sheet>
         <gr-sheet [abierto]="!!ganadorAcciones()"
           [titulo]="(gAsig() ? 'Asignar premios' : 'Acciones') + ' · boleto nº ' + (ganadorAcciones()?.participanteNombre ?? '')"
           (cerrar)="cerrarAcciones()">
@@ -396,7 +392,7 @@ export class SorteoPage {
     if (this.tab() === 'sortear') return 'Realiza el sorteo presencial: el ganador se elige en el servidor con aleatoriedad uniforme entre todos los participantes.';
     const its = this.items(), c = this.cfg();
     if (!its || !c) return '';
-    if (this.tab() === 'ganadores') return 'Opcional · el sorteo es presencial: asigna un ítem de la rifa a cada boleto ganador (menú de tres puntos) y liga ítems a cada sorteo: se asignan automáticamente al sortear.';
+    if (this.tab() === 'ganadores') return 'Consulta los boletos ganadores y sus premios por sorteo.';
     if (this.tab() === 'historial') return 'Ganadores registrados o quitados, con la fecha y quién lo hizo.';
     const vis = its.filter((x) => x.visible).length;
     return `Rifa presencial en efectivo · ${its.length} items (${vis} visibles)` + (c.fechaSorteo ? ` · sorteo ${fechaSorteo(c.fechaSorteo)}` : '') + (c.lugar ? ' en el recinto' : '');
@@ -471,8 +467,12 @@ export class SorteoPage {
         this.gItem.set(null);
         this.gAsig.set(null);
         this.ganadorAcciones.set(null);
+        this.ganadorDetalle.set(null);
         this.errFecha.set(null);
-        if (tab === 'ganadores') { void this.cargarGanadoresSorteos(); this.prepararLiga(); }
+        if (tab === 'ganadores') {
+          this.ganadoresLista.set(undefined);
+          void this.cargarGanadoresSorteos();
+        }
         if (tab === 'historial') void this.cargarHistorial();
       });
     });
@@ -490,7 +490,10 @@ export class SorteoPage {
     const sub = inject(Realtime).events.subscribe((e) => {
       if (e.tipo.startsWith('sorteo.')) {
         clearTimeout(this.tSorteos);
-        this.tSorteos = setTimeout(() => void this.cargarSorteos(), 500);
+        this.tSorteos = setTimeout(() => {
+          void this.cargarSorteos();
+          if (this.tab() === 'ganadores' && !this.guardando()) void this.cargarGanadoresSorteos();
+        }, 500);
         return;
       }
       if (!e.tipo.startsWith('rifa.') || this.guardando() || this.soloSorteo()) return;
@@ -512,7 +515,6 @@ export class SorteoPage {
       const lista = await this.sorteoApi.sorteos(cid);
       if (cid !== this.cid()) return;
       this.sorteos.set(lista);
-      this.completarLiga();
       if (!lista.some((s) => s.id === this.sorteoId())) this.sorteoId.set(lista[0]?.id ?? '');
     } catch {
       if (cid === this.cid() && !this.sorteos()) this.sorteos.set(null);
@@ -521,8 +523,6 @@ export class SorteoPage {
 
   protected elegirSorteo(id: string): void {
     this.sorteoId.set(id);
-    this.prepararLiga();
-    if (this.tab() === 'ganadores') void this.cargarGanadoresSorteos();
   }
 
   protected async crearSorteo(nombre: string): Promise<void> {
@@ -542,55 +542,28 @@ export class SorteoPage {
   protected readonly ganadoresLista = signal<ResultadoSorteo[] | null | undefined>(undefined);
   protected readonly ganadorAcciones = signal<ResultadoSorteo | null>(null);
   protected readonly gAsig = signal<{ itemIds: string[]; contacto: string; contactoInicial: string } | null>(null);
-  protected readonly ligadosPorSorteo = signal<Record<string, string[]>>({});
+  protected readonly ganadorDetalle = signal<ResultadoSorteo | null>(null);
+  protected readonly ganadoresPorSorteo = computed(() => {
+    const grupos = new Map((this.sorteos() ?? []).map((s) => [s.id, { id: s.id, nombre: s.nombre, ganadores: [] as ResultadoSorteo[] }]));
+    for (const w of this.ganadoresLista() ?? []) {
+      const grupo = grupos.get(w.sorteoId);
+      if (grupo) grupo.ganadores.push(w);
+      else grupos.set(w.sorteoId, { id: w.sorteoId, nombre: w.sorteoNombre || 'Sorteo', ganadores: [w] });
+    }
+    return [...grupos.values()];
+  });
+
+  private peticionGanadores = 0;
 
   protected async cargarGanadoresSorteos(): Promise<void> {
-    this.ganadoresLista.set(undefined);
-    try { this.ganadoresLista.set(await this.sorteoApi.historial(this.cid())); } catch { this.ganadoresLista.set(null); }
-  }
-
-  protected prepararLiga(): void {
-    const mapa: Record<string, string[]> = {};
-    for (const so of this.sorteos() ?? []) mapa[so.id] = (so.items ?? []).map((x) => x.id);
-    this.ligadosPorSorteo.set(mapa);
-  }
-
-  /** Adds the server links of sorteos not yet in the map (first load, new sorteo) without touching unsaved checks. */
-  private completarLiga(): void {
-    this.ligadosPorSorteo.update((m) => {
-      const n = { ...m };
-      for (const so of this.sorteos() ?? []) n[so.id] ??= (so.items ?? []).map((x) => x.id);
-      return n;
-    });
-  }
-
-  protected ligadosDe(sorteoId: string): string[] {
-    return this.ligadosPorSorteo()[sorteoId] ?? [];
-  }
-
-  protected alternarLigado(sorteoId: string, itemId: string, on: boolean): void {
-    this.ligadosPorSorteo.update((m) => {
-      const l = m[sorteoId] ?? [];
-      return { ...m, [sorteoId]: on ? (l.includes(itemId) ? l : [...l, itemId]) : l.filter((x) => x !== itemId) };
-    });
-  }
-
-  protected async guardarLiga(sorteoId: string): Promise<void> {
-    if (!sorteoId) return;
-    await this.cambio(async () => { await this.sorteoApi.ligarItems(this.cid(), sorteoId, this.ligadosDe(sorteoId)); return this.items() ?? []; }, "Ítems del sorteo guardados");
-    await this.cargarSorteos();
-    // only this sorteo takes the saved links: unsaved checks of the others stay
-    const so = (this.sorteos() ?? []).find((x) => x.id === sorteoId);
-    this.ligadosPorSorteo.update((m) => ({ ...m, [sorteoId]: (so?.items ?? []).map((x) => x.id) }));
-  }
-
-  protected async borrarSorteo(sid: string): Promise<void> {
-    const s = (this.sorteos() ?? []).find((x) => x.id === sid);
-    if (!s) return;
-    if (!(await this.confirm.ask({ title: "¿Eliminar el sorteo?", text: `«${s.nombre}» se elimina con sus participantes y resultados. La vinculación de sus items se deshace; los items no se borran.`, confirm: "Eliminar" }))) return;
-    await this.cambio(async () => { await this.sorteoApi.borrarSorteo(this.cid(), sid); return this.items() ?? []; }, "Sorteo eliminado");
-    await this.cargarSorteos();
-    this.prepararLiga();
+    const cid = this.cid();
+    const peticion = ++this.peticionGanadores;
+    try {
+      const lista = await this.sorteoApi.historial(cid, undefined, true);
+      if (cid === this.cid() && peticion === this.peticionGanadores) this.ganadoresLista.set(lista);
+    } catch {
+      if (cid === this.cid() && peticion === this.peticionGanadores && !this.ganadoresLista()) this.ganadoresLista.set(null);
+    }
   }
 
   protected abrirAsignar(w: ResultadoSorteo): void {

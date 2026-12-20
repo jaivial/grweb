@@ -112,8 +112,8 @@ export class SorteoApi {
     return firstValueFrom(this.http.put<void>(`${this.b(cid)}/sorteos/${sid}/ganadores/${id}/premios`, { items, nota }));
   }
 
-  async historial(cid: string, sid?: string): Promise<ResultadoSorteo[]> {
-    const params = sid ? { sorteoId: sid } : undefined;
+  async historial(cid: string, sid?: string, completo = false): Promise<ResultadoSorteo[]> {
+    const params: Record<string, string | boolean> = { ...(sid ? { sorteoId: sid } : {}), ...(completo ? { completo } : {}) };
     return (await firstValueFrom(this.http.get<{ items: ResultadoSorteo[] | null }>(`${this.b(cid)}/historial`, { params }))).items ?? [];
   }
 

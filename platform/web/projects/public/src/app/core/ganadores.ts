@@ -98,21 +98,21 @@ const T = {
           </div>
           <div class="grid w-full max-w-[1104px] gap-4 md:grid-cols-2 md:gap-5">
             @for (s of g.sorteos; track s.id) {
-              <div class="grain flex flex-col gap-4 rounded-lg border border-line-subtle bg-bg-card p-5 md:p-6">
-                <p class="flex items-center justify-between gap-3 text-ui-h5"><span class="truncate">{{ s.nombre }}</span><span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ t().ganadores(s.ganadores.length) }}</span></p>
+              <div class="grain flex flex-col gap-4 rounded-lg border border-line-subtle bg-bg-card p-4 md:p-6">
+                <p class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-ui-h5"><span class="min-w-0 break-words">{{ s.nombre }}</span><span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ t().ganadores(s.ganadores.length) }}</span></p>
                 <ul class="flex flex-col gap-2">
-                  @for (w of s.ganadores; track w.en) {
+                  @for (w of s.ganadores; track $index) {
                     @if (w.premio; as p) {
                       <!-- ganador con premio: imagen, título y descripción del ítem de la rifa -->
-                      <li class="flex min-w-0 gap-4 rounded-md border border-white/8 bg-white/5 p-3">
+                      <li class="flex min-w-0 flex-col gap-3 rounded-md border border-white/8 bg-white/5 p-3 lg:flex-row lg:gap-4">
                         @if (p.imagenUrl) {
-                          <img [src]="p.imagenUrl" [alt]="p.nombre" loading="lazy" class="size-24 shrink-0 rounded-sm border border-white/8 object-cover sm:size-28" />
+                          <img [src]="p.imagenUrl" [alt]="p.nombre" loading="lazy" class="aspect-video w-full shrink-0 rounded-sm border border-white/8 bg-bg-card object-contain lg:aspect-square lg:size-28" />
                         } @else {
-                          <span class="grain-acento flex size-24 shrink-0 items-center justify-center rounded-sm bg-[linear-gradient(135deg,#4c111b,#280d12_55%,#170c0e)] text-accent-text sm:size-28" aria-hidden="true"><gr-icon name="gift" [size]="32" /></span>
+                          <span class="grain-acento flex min-h-20 w-full shrink-0 items-center justify-center rounded-sm bg-[linear-gradient(135deg,#4c111b,#280d12_55%,#170c0e)] text-accent-text lg:size-28" aria-hidden="true"><gr-icon name="gift" [size]="32" /></span>
                         }
                         <div class="flex min-w-0 flex-1 flex-col gap-1">
-                          <p class="flex items-center justify-between gap-2">
-                            <span class="flex min-w-0 items-center gap-1.5 text-label-m"><gr-icon name="trophy" [size]="14" class="shrink-0 text-accent-text" /><span class="truncate">{{ w.nombre }}</span></span>
+                          <p class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                            <span class="flex min-w-0 items-center gap-1.5 text-label-m"><gr-icon name="trophy" [size]="14" class="shrink-0 text-accent-text" /><span class="min-w-0 break-words">{{ w.nombre }}</span></span>
                             <span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ hora(w.en) }}</span>
                           </p>
                           <p class="font-mono text-mono-xs uppercase text-accent-text">{{ t().premio }}</p>
@@ -123,7 +123,7 @@ const T = {
                     } @else {
                       <li class="flex min-w-0 items-center gap-3 rounded-sm bg-white/5 px-3 py-2">
                         <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent/12 text-accent-text"><gr-icon name="trophy" [size]="16" /></span>
-                        <span class="min-w-0 flex-1 truncate text-label-m">{{ w.nombre }}</span>
+                        <span class="min-w-0 flex-1 break-words text-label-m">{{ w.nombre }}</span>
                         <span class="shrink-0 font-mono text-mono-xs text-text-tertiary">{{ hora(w.en) }}</span>
                       </li>
                     }
