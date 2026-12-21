@@ -46,7 +46,7 @@ func (s *Svc) setup(_ context.Context, a *app.App) error {
 	s.messaging = svcclient.New(config.Str("UPSTREAM_MESSAGING", "http://messaging:8080"), "ai", "messaging", a.Cfg.InternalToken)
 	s.key = config.Str("MINIMAX_API_KEY", "")
 	s.base = strings.TrimRight(config.Str("MINIMAX_BASE_URL", "https://api.minimax.io/anthropic"), "/")
-	s.modelo = config.Str("MINIMAX_MODEL", "MiniMax-M3.1-Flash")
+	s.modelo = config.Str("MINIMAX_MODEL", "MiniMax-M4")
 	s.http = &http.Client{Timeout: 90 * time.Second}
 	s.register()
 	s.registerCampana()
