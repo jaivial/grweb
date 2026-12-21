@@ -12,7 +12,7 @@ export interface Bloque {
 export type EstadoCampana = 'borrador' | 'programada' | 'enviando' | 'pausada' | 'enviada' | 'cancelada';
 export interface Canal { total: number; pendientes: number; enviados: number; entregados: number; leidos: number; fallidos: number }
 export interface Campana {
-  id: string; nombre: string; asunto: string; preheader: string; canales: ('email' | 'whatsapp')[]; estado: EstadoCampana; diseno: Bloque[]; whatsapp?: WhatsApp | null; segmentoId?: string; segmento: string;
+  id: string; nombre: string; asunto: string; preheader: string; canales: ('email' | 'whatsapp')[]; estado: EstadoCampana; diseno: Bloque[]; whatsapp?: WhatsApp | null; segmentoId?: string; todos?: boolean; segmento: string;
   emailPorMin: number; waPorMin: number; programadaAt?: string; iniciadaAt?: string; terminadaAt?: string; version: number; creadaPor: string; updatedPor: string; createdAt: string; updatedAt: string;
   progreso: Partial<Record<'email' | 'whatsapp', Canal>>;
 }
@@ -35,7 +35,7 @@ export interface Modelo { id: string; nombre: string; recomendado: boolean }
 export interface MensajeIA { rol: 'usuario' | 'asistente'; texto: string }
 export interface RespuestaIA { respuesta: string; campana: CampanaIn; cambios: string[]; modelo: string; ms: number }
 export interface CampanaIn {
-  nombre: string; asunto: string; preheader?: string; canales: ('email' | 'whatsapp')[]; diseno: Bloque[]; whatsapp?: WhatsApp; segmentoId?: string; emailPorMin: number; waPorMin: number; autor?: 'usuario' | 'ia'; modelo?: string; nota?: string;
+  nombre: string; asunto: string; preheader?: string; canales: ('email' | 'whatsapp')[]; diseno: Bloque[]; whatsapp?: WhatsApp; segmentoId?: string; todos?: boolean; emailPorMin: number; waPorMin: number; autor?: 'usuario' | 'ia'; modelo?: string; nota?: string;
 }
 
 export const ESTADO: Record<EstadoCampana, { l: string; tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'accent' }> = {

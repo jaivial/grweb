@@ -12,15 +12,15 @@ import (
 	"github.com/jaivial/grweb/platform/pkg/problem"
 )
 
-// registerAudiencia: messaging asks for the audience of a campaign. The channel consent is always applied (double
-// opt-in for email, the separate WhatsApp opt-in) and suppressed destinations never appear, whatever the segment
-// says. With lista=true it returns the addresses to send to, each with its own one-click unsubscribe link.
+// registerAudiencia returns the campaign audience. By default it requires channel opt-in.
+// The explicit all-contacts mode still respects revocations and suppressions.
 func (s *Svc) registerAudiencia() {
 	type in struct {
 		CID  uuid.UUID `path:"cid"`
 		Body struct {
 			SegmentoID *uuid.UUID `json:"segmentoId,omitempty"`
 			Canales    []string   `json:"canales" maxItems:"2"`
+			Todos      bool       `json:"todos,omitempty"`
 			Lista      bool       `json:"lista,omitempty"`
 		}
 	}
@@ -52,7 +52,9 @@ func (s *Svc) registerAudiencia() {
 			o.Body.Destinatarios = []dest{}
 			cs := []Condicion{}
 			o.Body.Segmento = "Todos con consentimiento"
-			if in.Body.SegmentoID != nil {
+			if in.Body.Todos {
+				o.Body.Segmento = "Todos los contactos"
+			} else if in.Body.SegmentoID != nil {
 				var seg Segmento
 				err := s.a.DB.QueryRow(ctx, `SELECT nombre, condiciones FROM segmentos WHERE competition_id = $1 AND id = $2`, in.CID, *in.Body.SegmentoID).Scan(&seg.Nombre, &seg.Condiciones)
 				if db.IsNoRows(err) {
@@ -63,34 +65,22 @@ func (s *Svc) registerAudiencia() {
 				}
 				cs, o.Body.Segmento = seg.Condiciones, seg.Nombre
 			}
-			r, err := s.contar(ctx, in.CID, cs)
-			if err != nil {
-				return nil, err
-			}
 			quiere := map[string]bool{}
 			for _, c := range in.Body.Canales {
 				quiere[c] = true
 			}
-			o.Body.Total = r.Total
 			alcanzables := 0
-			if quiere["email"] {
-				o.Body.Email = r.Email
-			}
-			if quiere["whatsapp"] {
-				o.Body.WhatsApp = r.WhatsApp
-			}
-			// reachable contacts on at least one requested channel
 			args := []any{in.CID}
 			where, err := condSQL(cs, &args)
 			if err != nil {
 				return nil, err
 			}
-			args = append(args, quiere["email"], quiere["whatsapp"])
-			ne, nw := len(args)-1, len(args)
+			args = append(args, quiere["email"], quiere["whatsapp"], in.Body.Todos)
+			ne, nw, nt := len(args)-2, len(args)-1, len(args)
 			q := `SELECT c.id, COALESCE(c.nombre, ''), c.email::text, c.telefono,
-				($` + itoa(ne) + `::boolean AND c.email IS NOT NULL AND EXISTS (SELECT 1 FROM consentimientos k WHERE k.contacto_id = c.id AND k.finalidad = 'novedades_email' AND k.estado = 'confirmado')
+				($` + itoa(ne) + `::boolean AND c.email IS NOT NULL AND (CASE WHEN $` + itoa(nt) + `::boolean THEN NOT EXISTS (SELECT 1 FROM consentimientos k WHERE k.contacto_id = c.id AND k.finalidad = 'novedades_email' AND k.estado = 'revocado') ELSE EXISTS (SELECT 1 FROM consentimientos k WHERE k.contacto_id = c.id AND k.finalidad = 'novedades_email' AND k.estado = 'confirmado') END)
 					AND NOT EXISTS (SELECT 1 FROM supresiones x WHERE x.competition_id = c.competition_id AND x.canal = 'email' AND x.contacto_id = c.id)) AS por_email,
-				($` + itoa(nw) + `::boolean AND c.telefono IS NOT NULL AND EXISTS (SELECT 1 FROM consentimientos k WHERE k.contacto_id = c.id AND k.finalidad = 'avisos_whatsapp' AND k.estado = 'confirmado')
+				($` + itoa(nw) + `::boolean AND c.telefono IS NOT NULL AND (CASE WHEN $` + itoa(nt) + `::boolean THEN NOT EXISTS (SELECT 1 FROM consentimientos k WHERE k.contacto_id = c.id AND k.finalidad = 'avisos_whatsapp' AND k.estado = 'revocado') ELSE EXISTS (SELECT 1 FROM consentimientos k WHERE k.contacto_id = c.id AND k.finalidad = 'avisos_whatsapp' AND k.estado = 'confirmado') END)
 					AND NOT EXISTS (SELECT 1 FROM supresiones x WHERE x.competition_id = c.competition_id AND x.canal = 'whatsapp' AND x.contacto_id = c.id)) AS por_wa
 				FROM contactos c WHERE c.competition_id = $1 AND c.anonimizado_at IS NULL AND ` + where
 			rows, err := s.a.DB.Query(ctx, q, args...)
@@ -105,6 +95,13 @@ func (s *Svc) registerAudiencia() {
 				var pe, pw bool
 				if err := rows.Scan(&id, &nombre, &em, &tel, &pe, &pw); err != nil {
 					return nil, err
+				}
+				o.Body.Total++
+				if pe {
+					o.Body.Email++
+				}
+				if pw {
+					o.Body.WhatsApp++
 				}
 				if !pe && !pw {
 					continue

@@ -61,6 +61,7 @@ type Campana struct {
 	Estado       string           `json:"estado" enum:"borrador,programada,enviando,pausada,enviada,cancelada"`
 	Diseno       []Bloque         `json:"diseno"`
 	WhatsApp     *WhatsApp        `json:"whatsapp,omitempty" doc:"Mensaje de WhatsApp propio; si falta se deriva del diseño del email"`
+	Todos        bool             `json:"todos,omitempty"`
 	SegmentoID   *uuid.UUID       `json:"segmentoId,omitempty"`
 	Segmento     string           `json:"segmento"`
 	EmailPorMin  int              `json:"emailPorMin"`
@@ -76,12 +77,12 @@ type Campana struct {
 	Progreso     map[string]Canal `json:"progreso"`
 }
 
-const selCampana = `SELECT id, nombre, asunto, preheader, canales, estado, diseno, wa_personalizado, segmento_id, segmento, email_por_min, wa_por_min, programada_at, iniciada_at, terminada_at,
+const selCampana = `SELECT id, nombre, asunto, preheader, canales, estado, diseno, wa_personalizado, todos, segmento_id, segmento, email_por_min, wa_por_min, programada_at, iniciada_at, terminada_at,
 	version, creada_por, updated_por, created_at, updated_at FROM campanas`
 
 func scanCampana(r pgx.Row) (Campana, error) {
 	var c Campana
-	err := r.Scan(&c.ID, &c.Nombre, &c.Asunto, &c.Preheader, &c.Canales, &c.Estado, &c.Diseno, &c.WhatsApp, &c.SegmentoID, &c.Segmento, &c.EmailPorMin, &c.WaPorMin, &c.ProgramadaAt, &c.IniciadaAt, &c.TerminadaAt,
+	err := r.Scan(&c.ID, &c.Nombre, &c.Asunto, &c.Preheader, &c.Canales, &c.Estado, &c.Diseno, &c.WhatsApp, &c.Todos, &c.SegmentoID, &c.Segmento, &c.EmailPorMin, &c.WaPorMin, &c.ProgramadaAt, &c.IniciadaAt, &c.TerminadaAt,
 		&c.Version, &c.CreadaPor, &c.UpdatedPor, &c.CreatedAt, &c.UpdatedAt)
 	if c.Diseno == nil {
 		c.Diseno = []Bloque{}
@@ -203,13 +204,13 @@ func (s *Svc) horarioPublicado(ctx context.Context, cid uuid.UUID) map[string][]
 	return out
 }
 
-// Audiencia is the reachable audience (crm: the channel consent always applied, suppressions excluded).
+// Audiencia is the reachable audience (crm: channel consent by default, suppressions excluded).
 type Audiencia struct {
 	Segmento  string `json:"segmento"`
 	Total     int    `json:"total"`
 	Email     int    `json:"email"`
 	WhatsApp  int    `json:"whatsapp"`
-	Excluidos int    `json:"excluidos" doc:"En el segmento pero sin consentimiento del canal o con baja"`
+	Excluidos int    `json:"excluidos" doc:"Contactos sin un destino elegible en los canales elegidos"`
 }
 
 type destinatarioCRM struct {
@@ -222,12 +223,12 @@ type destinatarioCRM struct {
 	BajaPost   string    `json:"bajaPost"`
 }
 
-func (s *Svc) audiencia(ctx context.Context, cid uuid.UUID, seg *uuid.UUID, canales []string, lista bool) (Audiencia, []destinatarioCRM, error) {
+func (s *Svc) audiencia(ctx context.Context, cid uuid.UUID, seg *uuid.UUID, canales []string, lista, todos bool) (Audiencia, []destinatarioCRM, error) {
 	var out struct {
 		Audiencia
 		Destinatarios []destinatarioCRM `json:"destinatarios"`
 	}
-	body := map[string]any{"canales": canales, "lista": lista}
+	body := map[string]any{"canales": canales, "lista": lista, "todos": todos}
 	if seg != nil {
 		body["segmentoId"] = seg
 	}
@@ -257,6 +258,7 @@ type campanaIn struct {
 	Canales      []string   `json:"canales" minItems:"1" maxItems:"2"`
 	Diseno       []Bloque   `json:"diseno" maxItems:"40"`
 	WhatsApp     *WhatsApp  `json:"whatsapp,omitempty" doc:"Mensaje de WhatsApp propio; null = derivado del diseño"`
+	Todos        bool       `json:"todos,omitempty"`
 	SegmentoID   *uuid.UUID `json:"segmentoId,omitempty"`
 	EmailPorMin  int        `json:"emailPorMin" minimum:"1" maximum:"600"`
 	WaPorMin     int        `json:"waPorMin" minimum:"1" maximum:"60"`
@@ -419,8 +421,11 @@ func (s *Svc) registerCampanas() {
 				return nil, problem.Unprocessable("FALTA_ASUNTO", "Escribe el asunto del email.")
 			}
 			segNombre := ""
-			if b.SegmentoID != nil {
-				a, _, err := s.audiencia(ctx, in.CID, b.SegmentoID, b.Canales, false)
+			if b.Todos {
+				b.SegmentoID = nil
+			}
+			if b.Todos || b.SegmentoID != nil {
+				a, _, err := s.audiencia(ctx, in.CID, b.SegmentoID, b.Canales, false, b.Todos)
 				if err != nil {
 					return nil, err
 				}
@@ -467,9 +472,9 @@ func (s *Svc) registerCampanas() {
 					return problem.Conflict("CAMPANA_EN_ENVIO", "Una campaña enviada o en envío no se puede editar: pausa o duplica.")
 				}
 				if _, err := tx.Exec(ctx, `UPDATE campanas SET nombre=$3, asunto=$4, preheader=$5, canales=$6, diseno=$7, email_html=$8, wa_texto=$9, wa_imagen=$10, segmento_id=$11, segmento=$12,
-					email_por_min=$13, wa_por_min=$14, wa_personalizado=$16, wa_botones=$17, version = version + 1, updated_por=$15, updated_at = now() WHERE id = $2 AND competition_id = $1`,
+					email_por_min=$13, wa_por_min=$14, wa_personalizado=$16, wa_botones=$17, todos=$18, version = version + 1, updated_por=$15, updated_at = now() WHERE id = $2 AND competition_id = $1`,
 					in.CID, in.ID, strings.TrimSpace(b.Nombre), strings.TrimSpace(b.Asunto), strings.TrimSpace(b.Preheader), lista, d, compilarEmail(d, ctxEmail), conPie(w.Texto), w.Imagen,
-					b.SegmentoID, segNombre, max(1, b.EmailPorMin), max(1, b.WaPorMin), actorDe(ctx), b.WhatsApp, w.Enlaces); err != nil {
+					b.SegmentoID, segNombre, max(1, b.EmailPorMin), max(1, b.WaPorMin), actorDe(ctx), b.WhatsApp, w.Enlaces, b.Todos); err != nil {
 					return err
 				}
 				// History: AI changes always; manual saves when the design changed.
@@ -516,8 +521,8 @@ func (s *Svc) registerCampanas() {
 				return nil, err
 			}
 			id := uuid.Must(uuid.NewV7())
-			tag, err := s.a.DB.Exec(ctx, `INSERT INTO campanas (id, competition_id, nombre, asunto, preheader, canales, diseno, email_html, wa_texto, wa_imagen, wa_personalizado, wa_botones, segmento_id, segmento, email_por_min, wa_por_min, creada_por, updated_por)
-				SELECT $3, competition_id, left(nombre || ' (copia)', 160), asunto, preheader, canales, diseno, email_html, wa_texto, wa_imagen, wa_personalizado, wa_botones, segmento_id, segmento, email_por_min, wa_por_min, $4, $4
+			tag, err := s.a.DB.Exec(ctx, `INSERT INTO campanas (id, competition_id, nombre, asunto, preheader, canales, diseno, email_html, wa_texto, wa_imagen, wa_personalizado, wa_botones, todos, segmento_id, segmento, email_por_min, wa_por_min, creada_por, updated_por)
+				SELECT $3, competition_id, left(nombre || ' (copia)', 160), asunto, preheader, canales, diseno, email_html, wa_texto, wa_imagen, wa_personalizado, wa_botones, todos, segmento_id, segmento, email_por_min, wa_por_min, $4, $4
 				FROM campanas WHERE competition_id = $1 AND id = $2`, in.CID, in.ID, id, actorDe(ctx))
 			if err != nil {
 				return nil, err
@@ -682,7 +687,7 @@ func (s *Svc) registerCampanas() {
 			if err != nil {
 				return nil, err
 			}
-			a, _, err := s.audiencia(ctx, in.CID, c.SegmentoID, c.Canales, false)
+			a, _, err := s.audiencia(ctx, in.CID, c.SegmentoID, c.Canales, false, c.Todos)
 			if err != nil {
 				return nil, err
 			}
@@ -921,10 +926,11 @@ func (s *Svc) registerCampanas() {
 func (s *Svc) iniciar(ctx context.Context, cid, id uuid.UUID, canales []string, por string) (int, error) {
 	var seg *uuid.UUID
 	var nombre string
-	if err := s.a.DB.QueryRow(ctx, `SELECT segmento_id, nombre FROM campanas WHERE id = $1`, id).Scan(&seg, &nombre); err != nil {
+	var todos bool
+	if err := s.a.DB.QueryRow(ctx, `SELECT segmento_id, nombre, todos FROM campanas WHERE id = $1`, id).Scan(&seg, &nombre, &todos); err != nil {
 		return 0, err
 	}
-	_, lista, err := s.audiencia(ctx, cid, seg, canales, true)
+	_, lista, err := s.audiencia(ctx, cid, seg, canales, true, todos)
 	if err != nil {
 		return 0, err
 	}
