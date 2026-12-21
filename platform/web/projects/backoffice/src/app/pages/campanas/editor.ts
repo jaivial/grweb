@@ -373,9 +373,10 @@ const md = (s = '', vars: Record<string, string> = {}) => esc(s).replace(/\*\*(.
               }</div>
             </section>
             <section class="rounded-lg border border-line-subtle bg-bg-card p-5">
-              <div class="flex items-start justify-between gap-3"><div><h2 class="text-ui-h5">Destinatarios</h2><p class="text-body-xs text-text-tertiary">El consentimiento de cada canal y las bajas se aplican siempre</p></div><button grButton size="s" (click)="calcular()">Calcular</button></div>
-              <gr-field label="Segmento" class="mt-4 md:w-1/2"><gr-select [ngModel]="f().segmentoId ?? ''" (ngModelChange)="set({ segmentoId: $event || undefined })"><option value="">Todos con consentimiento</option>@for (s of segs(); track s.id) { <option [value]="s.id">{{ s.nombre }} ({{ n(s.recuento.total) }})</option> }</gr-select></gr-field>
-              @if (aud(); as a) { <p class="mt-3 text-body-s">{{ n(destinos()) }} destinos · {{ n(a.email) }} por email / {{ n(a.whatsapp) }} por WhatsApp · {{ n(a.excluidos) }} excluidos (sin consentimiento del canal o con baja)</p> }
+              <div class="flex items-start justify-between gap-3"><div><h2 class="text-ui-h5">Destinatarios</h2><p class="text-body-xs text-text-tertiary">Las bajas y los destinos bloqueados se excluyen siempre</p></div><button grButton size="s" (click)="calcular()">Calcular</button></div>
+              <gr-field label="Segmento" class="mt-4 md:w-1/2"><gr-select [ngModel]="f().todos ? 'todos' : (f().segmentoId ?? '')" (ngModelChange)="set({ todos: $event === 'todos', segmentoId: $event === 'todos' ? undefined : ($event || undefined) })"><option value="">Todos con consentimiento</option><option value="todos">Todos los contactos</option>@for (s of segs(); track s.id) { <option [value]="s.id">{{ s.nombre }} ({{ n(s.recuento.total) }})</option> }</gr-select></gr-field>
+              @if (f().todos) { <p class="mt-2 text-body-xs text-text-secondary">Incluye contactos sin consentimiento confirmado. Para comunicaciones comerciales, usa este alcance solo si el envío está autorizado.</p> }
+              @if (aud(); as a) { <p class="mt-3 text-body-s">{{ n(destinos()) }} destinos · {{ n(a.email) }} por email / {{ n(a.whatsapp) }} por WhatsApp · {{ n(a.excluidos) }} contactos excluidos</p> }
             </section>
             <section class="rounded-lg border border-line-subtle bg-bg-card p-5">
               <h2 class="text-ui-h5">Ritmo de envío</h2><p class="text-body-xs text-text-tertiary">Mensajes por minuto y canal</p>
@@ -718,7 +719,7 @@ export class CampanaEditorPage {
 
   private aplicar(c: Campana): void {
     this.camp.set(c);
-    const f: CampanaIn = { nombre: c.nombre, asunto: c.asunto, preheader: c.preheader, canales: c.canales, diseno: c.diseno, whatsapp: c.whatsapp ?? undefined, segmentoId: c.segmentoId, emailPorMin: c.emailPorMin, waPorMin: c.waPorMin };
+    const f: CampanaIn = { nombre: c.nombre, asunto: c.asunto, preheader: c.preheader, canales: c.canales, diseno: c.diseno, whatsapp: c.whatsapp ?? undefined, segmentoId: c.segmentoId, todos: c.todos ?? false, emailPorMin: c.emailPorMin, waPorMin: c.waPorMin };
     this.f.set(f);
     this.base.set(JSON.stringify(f));
     if (!this.sel() && c.diseno.length) this.sel.set(c.diseno[Math.min(2, c.diseno.length - 1)].id);
@@ -908,7 +909,9 @@ export class CampanaEditorPage {
   }
 
   protected async calcular(): Promise<void> {
-    if (this.dirty() && this.f().segmentoId !== this.camp()?.segmentoId) await this.guardar();
+    if (this.f().segmentoId !== this.camp()?.segmentoId || !!this.f().todos !== !!this.camp()?.todos) {
+      if (!(await this.guardar())) return;
+    }
     try { this.aud.set(await this.api.audiencia(this.cid(), this.id)); } catch (e) { this.toasts.error(errText(e, 'No se pudo calcular la audiencia.')); }
   }
 
@@ -1043,12 +1046,12 @@ export class CampanaEditorPage {
       const r = await this.api.ia(this.cid(), { instruccion: texto, campana: antes, seleccion: this.sel() || undefined, historial: this.msgs().slice(-7, -1), segmentos: this.segs().map((s) => ({ id: s.id, nombre: s.nombre })) });
       this.snapshot();
       const c = r.campana;
-      this.set({ nombre: c.nombre, asunto: c.asunto, preheader: c.preheader ?? '', canales: c.canales, diseno: c.diseno, whatsapp: c.whatsapp ? { ...c.whatsapp, enlaces: c.whatsapp.enlaces ?? [] } : undefined, segmentoId: c.segmentoId || undefined, emailPorMin: c.emailPorMin, waPorMin: c.waPorMin });
+      this.set({ nombre: c.nombre, asunto: c.asunto, preheader: c.preheader ?? '', canales: c.canales, diseno: c.diseno, whatsapp: c.whatsapp ? { ...c.whatsapp, enlaces: c.whatsapp.enlaces ?? [] } : undefined, segmentoId: c.segmentoId || undefined, todos: c.todos ?? false, emailPorMin: c.emailPorMin, waPorMin: c.waPorMin });
       this.msgs.update((m) => [...m, { rol: 'asistente', texto: r.respuesta || 'Hecho.' }]);
       this.iaAplicada.set({ cambios: r.cambios, hora: new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' }).format(new Date()), antes });
       this.iaMeta = { modelo: r.modelo, nota: texto.slice(0, 300) };
       if (!c.diseno.some((b) => b.id === this.sel())) this.sel.set('');
-      if (c.segmentoId !== antes.segmentoId) this.aud.set(null);
+      if (c.segmentoId !== antes.segmentoId || !!c.todos !== !!antes.todos) this.aud.set(null);
     } catch (e) {
       this.msgs.update((m) => [...m, { rol: 'asistente', texto: errText(e, 'La IA no ha podido hacerlo.') }]);
     } finally {
